@@ -4,6 +4,7 @@ import { FcmService } from '../notifications/fcm.service';
 import { EmailService } from '../email/email.service';
 import { resolveCanonicalDepartment } from './department.util';
 import * as bcrypt from 'bcryptjs';
+import type { PoolClient } from 'pg';
 
 @Injectable()
 export class UsersService {
@@ -14,6 +15,51 @@ export class UsersService {
     private readonly fcmService: FcmService,
     private readonly emailService: EmailService,
   ) {}
+
+  private async syncAssignedProjects(
+    client: PoolClient,
+    userId: string,
+    assignedProjectIds: unknown,
+    actor: any,
+  ) {
+    if (!Array.isArray(assignedProjectIds) || !assignedProjectIds.every(
+      (id) => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id),
+    )) throw new BadRequestException('Assigned projects must be a list of project IDs');
+
+    const desired = new Set<string>(assignedProjectIds.map((id: string) => id.toLowerCase()));
+    const current = await client.query('SELECT project_id FROM project_members WHERE user_id = $1', [userId]);
+    const existing = new Set<string>(current.rows.map((row) => row.project_id));
+    const added = [...desired].filter((id) => !existing.has(id));
+    const removed = [...existing].filter((id) => !desired.has(id));
+    const changed = [...added, ...removed];
+    if (!changed.length) return;
+
+    if (!actor?.id || !['main_admin', 'admin', 'project_manager'].includes(actor.role)) {
+      throw new ForbiddenException('You cannot manage project assignments');
+    }
+    const projects = await client.query(
+      `SELECT p.id, p.created_by, pm.can_manage_team
+       FROM projects p
+       LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = $2
+       WHERE p.id = ANY($1::uuid[])`,
+      [changed, actor.id],
+    );
+    if (projects.rows.length !== changed.length) throw new BadRequestException('One or more projects were not found');
+    if (!['main_admin', 'admin'].includes(actor.role) && projects.rows.some(
+      (project) => project.created_by !== actor.id && !project.can_manage_team,
+    )) throw new ForbiddenException('You do not have permission to manage members for this project');
+
+    if (removed.length) {
+      await client.query('DELETE FROM project_members WHERE user_id = $1 AND project_id = ANY($2::uuid[])', [userId, removed]);
+    }
+    for (const projectId of added) {
+      await client.query(
+        `INSERT INTO project_members (project_id, user_id, role_in_project)
+         VALUES ($1, $2, 'Member') ON CONFLICT (project_id, user_id) DO NOTHING`,
+        [projectId, userId],
+      );
+    }
+  }
 
   async getDepartments() {
     const result = await this.db.query(`
@@ -244,8 +290,9 @@ export class UsersService {
     const phone = data.phone || '';
     const passwordHash = await bcrypt.hash(data.password || 'password123', 10);
 
-    const res = await this.db.query(
-      `INSERT INTO users (email, password_hash, full_name, role, department, designation, employee_code, phone, is_active)
+    const res = await this.db.transaction(async (client) => {
+      const created = await client.query(
+        `INSERT INTO users (email, password_hash, full_name, role, department, designation, employee_code, phone, is_active)
        VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, TRUE)
        ON CONFLICT (email) DO UPDATE
        SET full_name = EXCLUDED.full_name,
@@ -258,21 +305,14 @@ export class UsersService {
            is_active = TRUE,
            updated_at = NOW()
        RETURNING id, employee_code, email, full_name, role, department, designation, phone, avatar_url, is_active`,
-      [email, passwordHash, fullName, role, department, designation, employeeCode, phone],
-    );
-    const r = res.rows[0];
-    return {
-      id: r.id,
-      employeeCode: r.employee_code || '',
-      name: r.full_name,
-      email: r.email,
-      role: r.role,
-      department: r.department || '',
-      designation: r.designation || '',
-      phone: r.phone || '',
-      avatarUrl: r.avatar_url,
-      isActive: r.is_active,
-    };
+        [email, passwordHash, fullName, role, department, designation, employeeCode, phone],
+      );
+      if (data.assignedProjectIds !== undefined) {
+        await this.syncAssignedProjects(client, created.rows[0].id, data.assignedProjectIds, creator);
+      }
+      return created;
+    });
+    return this.findOne(res.rows[0].id);
   }
 
   async update(id: string, data: any, updater?: any) {
@@ -362,15 +402,18 @@ export class UsersService {
       values.push(data.avatarUrl ?? data.avatar_url);
     }
 
-    if (!fields.length) return this.findOne(targetId);
+    if (!fields.length && data.assignedProjectIds === undefined) return this.findOne(targetId);
 
-    fields.push(`updated_at = NOW()`);
-    values.push(targetId);
-
-    await this.db.query(
-      `UPDATE users SET ${fields.join(', ')} WHERE id = $${idx}`,
-      values,
-    );
+    await this.db.transaction(async (client) => {
+      if (fields.length) {
+        fields.push(`updated_at = NOW()`);
+        values.push(targetId);
+        await client.query(`UPDATE users SET ${fields.join(', ')} WHERE id = $${idx}`, values);
+      }
+      if (data.assignedProjectIds !== undefined) {
+        await this.syncAssignedProjects(client, targetId, data.assignedProjectIds, updater);
+      }
+    });
     return this.findOne(targetId);
   }
 
