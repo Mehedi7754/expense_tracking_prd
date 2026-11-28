@@ -807,7 +807,7 @@ export class ExpensesService {
 
   async approve(id: string, reviewerId: string, note?: string, user?: any) {
     const exp = await this.findOne(id);
-    if (exp.employeeId === reviewerId) {
+    if (exp.employeeId === reviewerId && user?.role !== 'main_admin') {
       throw new ForbiddenException('Anti-fraud rule: You cannot approve your own expense report');
     }
 
@@ -886,7 +886,7 @@ export class ExpensesService {
     const cleanReason = reason.trim();
 
     const exp = await this.findOne(id);
-    if (exp.employeeId === reviewerId) {
+    if (exp.employeeId === reviewerId && user?.role !== 'main_admin') {
       throw new ForbiddenException('Anti-fraud rule: You cannot reject your own expense report');
     }
 
