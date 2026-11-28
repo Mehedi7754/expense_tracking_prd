@@ -105,8 +105,8 @@ class _ApprovalsQueueScreenState extends ConsumerState<ApprovalsQueueScreen> {
 
     final pendingExpenses = allExpenses.where((e) {
       if (e.status != ExpenseStatus.pending) return false;
-      // Anti-fraud rule: users cannot approve their own expense claim
-      if (e.employeeId == userId) return false;
+      // Anti-fraud rule: users cannot approve their own expense claim (except Super Admin)
+      if (e.employeeId == userId && userRole != UserRole.mainAdmin) return false;
       if (userRole.canApproveExpenses) return true;
       final proj = allProjects.where((p) => p.id == e.projectId || p.projectId == e.projectId).firstOrNull;
       return proj != null && proj.canMemberApproveExpenses(userId);
