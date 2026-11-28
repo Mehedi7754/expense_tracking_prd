@@ -461,8 +461,9 @@ export class ExpensesService {
       console.error('Failed to log audit for expense create:', e);
     }
 
-    // Notify all admins, project managers, and project members with can_approve_expenses
-    try {
+    // Notify all admins, project managers, and project members with can_approve_expenses (skip drafts)
+    if (initialStatus !== 'draft') {
+      try {
       const recipientsRes = await this.db.query(
         `SELECT DISTINCT u.id, u.email 
          FROM users u
@@ -520,6 +521,7 @@ export class ExpensesService {
       }
     } catch (e) {
       console.error('Failed to send submission notifications:', e);
+    }
     }
 
     return created;

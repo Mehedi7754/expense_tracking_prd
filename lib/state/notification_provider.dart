@@ -10,11 +10,14 @@ import '../core/services/push_notification_service.dart';
 const String _kCustomNotificationsKey = 'gw_custom_notifications_cache';
 const String _kDeletedNotificationIdsKey = 'gw_deleted_notification_ids_v2';
 const String _kDeletedNotificationHashesKey = 'gw_deleted_notification_hashes_v2';
+const String _kAlertedNotificationIdsKey = 'gw_alerted_notification_ids_v1';
 
 class NotificationNotifier extends Notifier<List<NotificationModel>> {
   Timer? _pollingTimer;
   final Set<String> _deletedIds = {};
   final Set<String> _deletedContentHashes = {};
+  final Set<String> _alertedIds = {};
+  bool _hasCompletedInitialSync = false;
 
   @override
   List<NotificationModel> build() {
@@ -32,8 +35,29 @@ class NotificationNotifier extends Notifier<List<NotificationModel>> {
   }
 
   Future<void> _init() async {
+    await _loadAlertedIds();
     await _loadCachedNotifications();
     await fetchNotifications();
+  }
+
+  Future<void> _loadAlertedIds() async {
+    if (EnvironmentUtils.isTestEnvironment) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_kAlertedNotificationIdsKey) ?? const [];
+      _alertedIds.addAll(list);
+    } catch (_) {}
+  }
+
+  Future<void> _persistAlertedIds() async {
+    if (EnvironmentUtils.isTestEnvironment) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final trimmed = _alertedIds.length > 300
+          ? _alertedIds.skip(_alertedIds.length - 300).toList()
+          : _alertedIds.toList();
+      await prefs.setStringList(_kAlertedNotificationIdsKey, trimmed);
+    } catch (_) {}
   }
 
   Future<Set<String>> _getDeletedIds() async {
@@ -153,31 +177,47 @@ class NotificationNotifier extends Notifier<List<NotificationModel>> {
       final merged = [...mergedRemoteList, ...recentLocalOnly];
       merged.sort((a, b) => b.timestamp.compareTo(a.timestamp));
 
-      // Trigger OS-level push notification for newly received unread notifications
+      // Trigger OS-level push notification ONLY for genuinely new unread notifications
+      // arriving after initial hydration (never re-alert historical unread items on app open).
       final existingIds = state.map((n) => n.id).toSet();
-      for (final n in filteredRemoteList) {
-        if (!n.isRead && !existingIds.contains(n.id) && now.difference(n.timestamp).inMinutes < 60) {
-          final type = n.type.name.toLowerCase();
-          if (type.contains('expense') || type.contains('comment') || (n.relatedExpenseId != null && n.relatedExpenseId!.isNotEmpty)) {
-            PushNotificationService.instance.showExpenseAlert(
-              title: n.title,
-              body: n.message,
-              notificationId: n.id,
-              expenseId: n.relatedExpenseId,
-            );
-          } else if (type.contains('attendance')) {
-            PushNotificationService.instance.showAttendanceReminder(
-              title: n.title,
-              body: n.message,
-              notificationId: n.id,
-            );
-          } else {
-            PushNotificationService.instance.showImmediate(
-              title: n.title,
-              body: n.message,
-              notificationId: n.id,
-            );
+      if (!_hasCompletedInitialSync) {
+        _hasCompletedInitialSync = true;
+        _alertedIds.addAll(filteredRemoteList.map((n) => n.id));
+        await _persistAlertedIds();
+      } else {
+        bool addedAlerted = false;
+        for (final n in filteredRemoteList) {
+          if (!n.isRead &&
+              !existingIds.contains(n.id) &&
+              !_alertedIds.contains(n.id) &&
+              now.difference(n.timestamp).inMinutes < 10) {
+            _alertedIds.add(n.id);
+            addedAlerted = true;
+            final type = n.type.name.toLowerCase();
+            if (type.contains('expense') || type.contains('comment') || (n.relatedExpenseId != null && n.relatedExpenseId!.isNotEmpty)) {
+              PushNotificationService.instance.showExpenseAlert(
+                title: n.title,
+                body: n.message,
+                notificationId: n.id,
+                expenseId: n.relatedExpenseId,
+              );
+            } else if (type.contains('attendance')) {
+              PushNotificationService.instance.showAttendanceReminder(
+                title: n.title,
+                body: n.message,
+                notificationId: n.id,
+              );
+            } else {
+              PushNotificationService.instance.showImmediate(
+                title: n.title,
+                body: n.message,
+                notificationId: n.id,
+              );
+            }
           }
+        }
+        if (addedAlerted) {
+          await _persistAlertedIds();
         }
       }
 

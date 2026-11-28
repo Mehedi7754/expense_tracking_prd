@@ -37,6 +37,7 @@ class _AttendanceSettingsScreenState
   bool _saving = false;
   bool _initialized = false;
   bool _isAcquiringLocation = false;
+  bool _hasEditedGeofence = false;
 
   @override
   void didChangeDependencies() {
@@ -149,9 +150,9 @@ class _AttendanceSettingsScreenState
     final radius = double.tryParse(_radiusCtrl.text.trim());
     if (lat == null || !lat.isFinite || lat < -90 || lat > 90 ||
         lng == null || !lng.isFinite || lng < -180 || lng > 180 ||
-        radius == null || !radius.isFinite || radius < 25 || radius > 1000) {
+        radius == null || !radius.isFinite || radius < 25 || radius > 5000) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Enter valid office coordinates and a radius from 25 to 1000 m.'),
+        content: Text('Enter valid office coordinates and a radius from 25 to 5000 m.'),
         behavior: SnackBarBehavior.floating,
       ));
       return;
@@ -181,6 +182,7 @@ class _AttendanceSettingsScreenState
 
     try {
       await ref.read(attendanceSettingsProvider.notifier).updateSettings(updated);
+      _hasEditedGeofence = false;
     } catch (_) {
       if (mounted) {
         setState(() => _saving = false);
@@ -690,6 +692,21 @@ class _AttendanceSettingsScreenState
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final settingsAsync = ref.watch(attendanceSettingsProvider);
+
+    ref.listen<AsyncValue<AttendanceSettingsState>>(attendanceSettingsProvider, (prev, next) {
+      final s = next.value;
+      if (s != null && !_hasEditedGeofence && mounted) {
+        setState(() {
+          _geofenceRadius = s.geofenceRadiusMeters;
+          _isGeofenceEnforced = s.isGeofenceEnforced;
+          _radiusCtrl.text = s.geofenceRadiusMeters.toStringAsFixed(0);
+          _officeLatCtrl.text = s.officeLatitude.toStringAsFixed(6);
+          _officeLngCtrl.text = s.officeLongitude.toStringAsFixed(6);
+          _officeNameCtrl.text = s.officeName;
+          _officeAddressCtrl.text = s.officeAddress;
+        });
+      }
+    });
 
     return Scaffold(
       backgroundColor: isDark ? AppColors.darkBackground : const Color(0xFFF8FAFC),
@@ -1624,6 +1641,7 @@ class _AttendanceSettingsScreenState
                                 ),
                                 onSelected: (_) {
                                   setState(() {
+                                    _hasEditedGeofence = true;
                                     _geofenceRadius = radiusMeters.toDouble();
                                     _radiusCtrl.text = radiusMeters.toString();
                                   });
@@ -1637,18 +1655,20 @@ class _AttendanceSettingsScreenState
 
                       const SizedBox(height: 8),
 
-                      // Smooth Radius Slider (from 25m up to 2,500m)
+                      // Smooth Radius Slider (from 50m up to 2,500m in exact 50m steps)
                       Slider.adaptive(
-                        value: _geofenceRadius.clamp(25.0, 2500.0),
-                        min: 25.0,
+                        value: _geofenceRadius.clamp(50.0, 2500.0),
+                        min: 50.0,
                         max: 2500.0,
                         divisions: 49,
                         activeColor: const Color(0xFF4F46E5),
                         label: '${_geofenceRadius.toInt()}m',
                         onChanged: (val) {
+                          final rounded = val.roundToDouble();
                           setState(() {
-                            _geofenceRadius = val;
-                            _radiusCtrl.text = val.toInt().toString();
+                            _hasEditedGeofence = true;
+                            _geofenceRadius = rounded;
+                            _radiusCtrl.text = rounded.toInt().toString();
                           });
                         },
                       ),

@@ -167,7 +167,7 @@ class _MonthlyEarningsDetailScreenState extends ConsumerState<MonthlyEarningsDet
             revDate.isBefore(rangeEnd.add(const Duration(days: 1)))) {
           rawRecords.add(DetailedFinancialRecord(
             id: 'proj_net_rev_${project.id}',
-            title: 'Net Project Value (After Tax)',
+            title: 'Total Project Value (After Tax)',
             projectName: project.name,
             category: 'Project Revenue',
             amount: project.expectedNetRevenue,

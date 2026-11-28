@@ -2657,10 +2657,22 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
                 ],
               ),
               const Divider(height: 20),
-              _buildSummaryRow('Gross Contract Value:', CurrencyFormatter.format(project.grossProjectValue)),
+              _buildSummaryRow('Total Project Value:', CurrencyFormatter.format(project.grossProjectValue)),
+              _buildSummaryRow('Project Value (After Tax):', CurrencyFormatter.format(project.grossProjectValue - project.calculatedTax)),
               _buildSummaryRow('Advance Received:', CurrencyFormatter.format(project.advanceReceived)),
               _buildSummaryRow('Total Received to Date:', CurrencyFormatter.format(project.amountReceived)),
               _buildSummaryRow('Outstanding Receivable:', CurrencyFormatter.format(project.amountReceivable), isBold: true),
+              _buildSummaryRow(
+                'Net Revenue (Profit after Cost):',
+                CurrencyFormatter.format(
+                  ((project.grossProjectValue - project.calculatedTax) -
+                          expenses
+                              .where((e) => e.status == ExpenseStatus.approved)
+                              .fold<double>(0.0, (s, e) => s + e.amount))
+                      .clamp(0.0, double.infinity),
+                ),
+                isBold: true,
+              ),
               
               if (project.revenueEntries.isNotEmpty) ...[
                 const Divider(height: 20),

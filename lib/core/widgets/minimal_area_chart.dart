@@ -543,12 +543,23 @@ class _MinimalAreaChartState extends ConsumerState<MinimalAreaChart> {
     // Extract real date-amount records
     final List<_DateAmountRecord> records = [];
 
-    // Total combined net earnings from all visible real projects
+    // Total combined net revenue (profit after subtracting approved project costs)
+    final Map<String, double> approvedCostByProject = {};
+    for (final exp in expenses.where((e) => e.status == ExpenseStatus.approved)) {
+      approvedCostByProject[exp.projectId] = (approvedCostByProject[exp.projectId] ?? 0.0) + exp.amount;
+    }
+
+    double projectNetRevenueAfterCost(ProjectModel p) {
+      final afterTax = p.grossProjectValue > 0
+          ? (p.grossProjectValue - p.calculatedTax)
+          : p.budget;
+      final cost = approvedCostByProject[p.id] ?? 0.0;
+      return (afterTax - cost).clamp(0.0, double.infinity);
+    }
+
     final double allProjectsNetRevenue = projects.fold<double>(
       0.0,
-      (sum, p) => sum + (p.expectedNetRevenue > 0
-          ? p.expectedNetRevenue
-          : (p.grossProjectValue > 0 ? p.grossProjectValue * 0.9 : p.amountReceived)),
+      (sum, p) => sum + projectNetRevenueAfterCost(p),
     );
 
     if (isSpending) {
@@ -556,14 +567,12 @@ class _MinimalAreaChartState extends ConsumerState<MinimalAreaChart> {
         records.add(_DateAmountRecord(exp.date, exp.amount));
       }
     } else {
-      // Monthly Earnings / Revenue from real projects
+      // Monthly Earnings / Net Revenue (After Cost) from real projects
       for (final proj in projects) {
         for (final rev in proj.revenueEntries) {
           records.add(_DateAmountRecord(rev.date, rev.amount));
         }
-        final netRev = proj.expectedNetRevenue > 0
-            ? proj.expectedNetRevenue
-            : (proj.grossProjectValue > 0 ? proj.grossProjectValue * 0.9 : proj.amountReceived);
+        final netRev = projectNetRevenueAfterCost(proj);
         if (netRev > 0) {
           final entryDate = proj.startDate;
           records.add(_DateAmountRecord(entryDate, netRev));

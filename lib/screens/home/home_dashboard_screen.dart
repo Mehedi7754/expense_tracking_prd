@@ -325,7 +325,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                             children: [
                               Flexible(
                                 child: Text(
-                                  'Total Portfolio Value',
+                                  'Total Project Value',
                                   style: TextStyle(
                                     fontSize: 13,
                                     color: Colors.white70,

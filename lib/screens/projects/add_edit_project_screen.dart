@@ -320,7 +320,7 @@ class _AddEditProjectScreenState extends ConsumerState<AddEditProjectScreen> {
         taxStatus: _taxStatus,
         taxRate: _taxRate,
         incomeTaxRate: _incomeTaxRate,
-        expectedNetRevenue: _calculatedNetRevenue,
+        expectedNetRevenue: _calculatedExpectedRevenue < 0 ? 0.0 : _calculatedExpectedRevenue,
         advanceReceived: advance,
         amountReceived: received,
         amountReceivable: (gross - received).clamp(0.0, double.infinity),
@@ -889,7 +889,7 @@ class _AddEditProjectScreenState extends ConsumerState<AddEditProjectScreen> {
                       child: Column(
                         children: [
                           _buildFinancialPreviewRow(
-                            'Project Value Excl. IT-VAT',
+                            'Project Value (After Tax)',
                             _calculatedNetRevenue,
                             isDark,
                             emphasized: true,
@@ -908,7 +908,7 @@ class _AddEditProjectScreenState extends ConsumerState<AddEditProjectScreen> {
                           ),
                           const Divider(height: 16),
                           _buildFinancialPreviewRow(
-                            'Expected Revenue',
+                            'Net Revenue (Profit after Cost)',
                             _calculatedExpectedRevenue,
                             isDark,
                             emphasized: true,
@@ -919,7 +919,7 @@ class _AddEditProjectScreenState extends ConsumerState<AddEditProjectScreen> {
                           ),
                           const SizedBox(height: 6),
                           _buildFinancialPreviewRow(
-                            'Total Project Budget',
+                            'Total Project Cost (Budget)',
                             _calculatedTotalBudget,
                             isDark,
                             emphasized: true,

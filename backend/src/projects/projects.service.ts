@@ -270,9 +270,19 @@ export class ProjectsService {
         taxStatus = 'included';
       }
 
-      const netRevenue = Math.max(0, taxStatus === 'included' ? gross * (1 - taxRate) : gross);
+      const rawIncomeTaxRate = Number(data.incomeTaxRate || data.income_tax_rate || 0);
+      const incomeTaxRate = Math.max(0, Math.min(1, isNaN(rawIncomeTaxRate) ? 0 : rawIncomeTaxRate));
+      const totalTaxRate = Math.min(1, taxRate + incomeTaxRate);
+      const afterTaxValue = Math.max(0, taxStatus === 'included' ? gross * (1 - totalTaxRate) : gross);
       const rawBudget = Number(data.budget || gross * 0.85);
       const budget = Math.max(0, isNaN(rawBudget) ? 0 : rawBudget);
+      const suppliedNetRevenue = data.expectedNetRevenue ?? data.expected_net_revenue;
+      const netRevenue = Math.max(
+        0,
+        suppliedNetRevenue !== undefined && suppliedNetRevenue !== null && !isNaN(Number(suppliedNetRevenue))
+          ? Number(suppliedNetRevenue)
+          : afterTaxValue - budget,
+      );
       const rawAdvance = Number(data.advanceReceived || data.advance_received || 0);
       const advanceReceived = Math.max(0, isNaN(rawAdvance) ? 0 : rawAdvance);
       const rawReceived = Number(data.amountReceived || data.amount_received || 0);
