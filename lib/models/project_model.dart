@@ -651,9 +651,6 @@ class ProjectModel {
     if (taxStatus == TaxStatus.included) {
       final totalRate = taxRate + incomeTaxRate;
       if (totalRate > 0) {
-        if (grossProjectValue > expectedNetRevenue && expectedNetRevenue > 0) {
-          return grossProjectValue - expectedNetRevenue;
-        }
         return grossProjectValue * totalRate;
       }
     }

@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsNumber, IsOptional, IsString, IsIn } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsOptional, IsString, IsIn, IsDateString } from 'class-validator';
 
 export class CheckInDto {
   @IsNumber()
@@ -56,6 +56,10 @@ export class CheckInDto {
   @IsOptional()
   @IsString()
   date?: string;
+
+  @IsOptional()
+  @IsDateString()
+  loginTime?: string;
 
   @IsOptional()
   @IsString()

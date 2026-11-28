@@ -409,6 +409,8 @@ export class AttendanceService {
     const isEarly = isCheckOut && (currentTotalMinutes < (afternoonEndMinutes - gracePeriod));
 
     const address = dto.addressText || dto.address_text || '';
+    const canSetManualTime = ['main_admin', 'admin', 'project_manager', 'finance_manager', 'finance'].includes(user?.role);
+    const requestedLoginTime = canSetManualTime && dto.loginTime ? dto.loginTime : null;
     const deviceInfo = dto.deviceInfo || '';
     let notes = dto.notes || '';
     notes = `${notes}${fieldSiteNote}`.trim();
@@ -446,7 +448,7 @@ export class AttendanceService {
 
       const res = await this.db.query(
         `UPDATE attendance_records
-         SET login_time = COALESCE(login_time, clock_timestamp()),
+         SET login_time = COALESCE($9::timestamptz, login_time, clock_timestamp()),
              latitude = COALESCE($2, latitude),
              longitude = COALESCE($3, longitude),
              address_text = COALESCE($4, address_text),
@@ -456,16 +458,16 @@ export class AttendanceService {
              work_mode = COALESCE($8, work_mode)
          WHERE id = $1
          RETURNING id`,
-        [existingRecord.id, dto.latitude, dto.longitude, address, deviceInfo, finalStatus, notes, workMode],
+        [existingRecord.id, dto.latitude, dto.longitude, address, deviceInfo, finalStatus, notes, workMode, requestedLoginTime],
       );
       recordId = res.rows[0].id;
       this.logger.log(`Updated attendance check-in for user ${userId} (${session}) on ${targetDate}`);
     } else {
       const res = await this.db.query(
         `INSERT INTO attendance_records (user_id, date, session_type, login_time, latitude, longitude, address_text, device_info, status, notes, work_mode)
-         VALUES ($1, $2::date, $3::varchar(20), CASE WHEN $2::date = (clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date THEN clock_timestamp() ELSE ($2::text || ' ' || (CASE WHEN $3::varchar(20) = 'morning' THEN '09:00:00+06' ELSE '14:00:00+06' END))::timestamptz END, $4, $5, $6, $7, $8, $9, $10)
+         VALUES ($1, $2::date, $3::varchar(20), COALESCE($11::timestamptz, CASE WHEN $2::date = (clock_timestamp() AT TIME ZONE 'Asia/Dhaka')::date THEN clock_timestamp() ELSE ($2::text || ' ' || (CASE WHEN $3::varchar(20) = 'morning' THEN '09:00:00+06' ELSE '14:00:00+06' END))::timestamptz END), $4, $5, $6, $7, $8, $9, $10)
          RETURNING id`,
-        [userId, targetDate, session, dto.latitude, dto.longitude, address, deviceInfo, statusVal, notes, workMode],
+        [userId, targetDate, session, dto.latitude, dto.longitude, address, deviceInfo, statusVal, notes, workMode, requestedLoginTime],
       );
       recordId = res.rows[0].id;
       this.logger.log(`Created new attendance check-in for user ${userId} (${session}) on ${targetDate} at [${dto.latitude}, ${dto.longitude}]`);

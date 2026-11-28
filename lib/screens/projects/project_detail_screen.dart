@@ -198,9 +198,10 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
     final directCost = validExpenses.fold<double>(0.0, (sum, e) => sum + e.amount);
     final officeBenefit = project.grossProjectValue * project.officeBenefitRate;
     final totalCost = directCost + officeBenefit;
+    final afterTaxValue = project.grossProjectValue - project.calculatedTax;
     final totalRevenue = project.amountReceived;
-    final profit = project.grossProjectValue - totalCost;
-    final profitMargin = project.grossProjectValue > 0 ? (profit / project.grossProjectValue) * 100 : 0.0;
+    final profit = afterTaxValue - totalCost;
+    final profitMargin = afterTaxValue > 0 ? (profit / afterTaxValue) * 100 : 0.0;
     final receivable = project.amountReceivable;
 
     final unreceiptedAmount = validExpenses.where((e) => !e.hasReceipt).fold<double>(0.0, (sum, e) => sum + e.amount);
@@ -232,12 +233,13 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
                 ),
               ),
               const Divider(height: 20),
-              _buildSummaryRow('Contract Value:', CurrencyFormatter.format(project.grossProjectValue)),
+              _buildSummaryRow('Total Project Value:', CurrencyFormatter.format(project.grossProjectValue)),
+              _buildSummaryRow('Project Value (After Tax):', CurrencyFormatter.format(afterTaxValue)),
               _buildSummaryRow('Total Revenue Received:', CurrencyFormatter.format(totalRevenue)),
               _buildSummaryRow('Direct Expenditure:', CurrencyFormatter.format(directCost)),
               _buildSummaryRow('Office Benefit (${(project.officeBenefitRate * 100).toInt()}%):', CurrencyFormatter.format(officeBenefit)),
-              _buildSummaryRow('Net Project Cost:', CurrencyFormatter.format(totalCost)),
-              _buildSummaryRow('Project Profit:', CurrencyFormatter.format(profit), isBold: true),
+              _buildSummaryRow('Total Project Cost:', CurrencyFormatter.format(totalCost)),
+              _buildSummaryRow('Net Revenue (Profit after Cost):', CurrencyFormatter.format(profit), isBold: true),
               _buildSummaryRow('Profit Margin:', '${profitMargin.toStringAsFixed(1)}%', isBold: true),
               _buildSummaryRow('Outstanding Receivable:', CurrencyFormatter.format(receivable)),
               _buildSummaryRow('Receipt Compliance:', '${receiptCompliance.toStringAsFixed(1)}%'),
@@ -2658,18 +2660,24 @@ class _ProjectDetailScreenState extends ConsumerState<ProjectDetailScreen> {
               ),
               const Divider(height: 20),
               _buildSummaryRow('Total Project Value:', CurrencyFormatter.format(project.grossProjectValue)),
+              if (project.calculatedTax > 0)
+                _buildSummaryRow('Tax Deduction (VAT + IT):', CurrencyFormatter.format(project.calculatedTax)),
               _buildSummaryRow('Project Value (After Tax):', CurrencyFormatter.format(project.grossProjectValue - project.calculatedTax)),
+              _buildSummaryRow('Total Project Cost (Budget):', CurrencyFormatter.format(project.budget)),
+              _buildSummaryRow(
+                'Approved Expenses (Spent):',
+                CurrencyFormatter.format(
+                  expenses.where((e) => e.status == ExpenseStatus.approved).fold<double>(0.0, (s, e) => s + e.amount),
+                ),
+              ),
               _buildSummaryRow('Advance Received:', CurrencyFormatter.format(project.advanceReceived)),
               _buildSummaryRow('Total Received to Date:', CurrencyFormatter.format(project.amountReceived)),
               _buildSummaryRow('Outstanding Receivable:', CurrencyFormatter.format(project.amountReceivable), isBold: true),
               _buildSummaryRow(
                 'Net Revenue (Profit after Cost):',
                 CurrencyFormatter.format(
-                  ((project.grossProjectValue - project.calculatedTax) -
-                          expenses
-                              .where((e) => e.status == ExpenseStatus.approved)
-                              .fold<double>(0.0, (s, e) => s + e.amount))
-                      .clamp(0.0, double.infinity),
+                  (project.grossProjectValue - project.calculatedTax) -
+                      expenses.where((e) => e.status == ExpenseStatus.approved).fold<double>(0.0, (s, e) => s + e.amount),
                 ),
                 isBold: true,
               ),
