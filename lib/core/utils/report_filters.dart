@@ -3,6 +3,12 @@ class ReportFilters {
     this.from,
     this.to,
     this.projectId,
+    this.client,
+    this.department,
+    this.expenseType,
+    this.receiptStatus,
+    this.priority,
+    this.shift,
     this.status,
     this.category,
     this.userId,
@@ -12,6 +18,12 @@ class ReportFilters {
   final String? from;
   final String? to;
   final String? projectId;
+  final String? client;
+  final String? department;
+  final String? expenseType;
+  final String? receiptStatus;
+  final String? priority;
+  final String? shift;
   final String? status;
   final String? category;
   final String? userId;
@@ -21,6 +33,12 @@ class ReportFilters {
     String? from,
     String? to,
     String? projectId,
+    String? client,
+    String? department,
+    String? expenseType,
+    String? receiptStatus,
+    String? priority,
+    String? shift,
     String? status,
     String? category,
     String? userId,
@@ -28,6 +46,12 @@ class ReportFilters {
     bool clearFrom = false,
     bool clearTo = false,
     bool clearProject = false,
+    bool clearClient = false,
+    bool clearDepartment = false,
+    bool clearExpenseType = false,
+    bool clearReceiptStatus = false,
+    bool clearPriority = false,
+    bool clearShift = false,
     bool clearStatus = false,
     bool clearCategory = false,
     bool clearUser = false,
@@ -36,6 +60,12 @@ class ReportFilters {
     from: clearFrom ? null : (from ?? this.from),
     to: clearTo ? null : (to ?? this.to),
     projectId: clearProject ? null : (projectId ?? this.projectId),
+    client: clearClient ? null : (client ?? this.client),
+    department: clearDepartment ? null : (department ?? this.department),
+    expenseType: clearExpenseType ? null : (expenseType ?? this.expenseType),
+    receiptStatus: clearReceiptStatus ? null : (receiptStatus ?? this.receiptStatus),
+    priority: clearPriority ? null : (priority ?? this.priority),
+    shift: clearShift ? null : (shift ?? this.shift),
     status: clearStatus ? null : (status ?? this.status),
     category: clearCategory ? null : (category ?? this.category),
     userId: clearUser ? null : (userId ?? this.userId),
@@ -77,6 +107,38 @@ List<Map<String, dynamic>> filterReportRows(
     if (filters.projectId != null &&
         filters.projectId != 'all' &&
         first(row, ['projectId', 'project_id']) != filters.projectId)
+      return false;
+    if (filters.client != null &&
+        filters.client != 'all' &&
+        first(row, ['client', 'clientName', 'client_name']).toLowerCase() !=
+            filters.client!.toLowerCase())
+      return false;
+    if (filters.department != null &&
+        filters.department != 'all' &&
+        first(row, ['department', 'dept']).toLowerCase() !=
+            filters.department!.toLowerCase())
+      return false;
+    if (filters.expenseType != null &&
+        filters.expenseType != 'all' &&
+        first(row, ['expenseType', 'expense_type']).toLowerCase() !=
+            filters.expenseType!.toLowerCase())
+      return false;
+    if (filters.receiptStatus != null && filters.receiptStatus != 'all') {
+      final rcpt = first(row, ['receipt', 'receiptInfo']).toLowerCase();
+      final hasRcpt = rcpt.contains('attached');
+      if (filters.receiptStatus == 'attached' && !hasRcpt) return false;
+      if (filters.receiptStatus == 'missing' && hasRcpt) return false;
+    }
+    if (filters.priority != null &&
+        filters.priority != 'all' &&
+        first(row, ['priority']).toLowerCase() !=
+            filters.priority!.toLowerCase())
+      return false;
+    if (filters.shift != null &&
+        filters.shift != 'all' &&
+        !first(row, ['shift', 'sessionType', 'session_type'])
+            .toLowerCase()
+            .contains(filters.shift!.toLowerCase()))
       return false;
     if (filters.status != null &&
         filters.status != 'all' &&

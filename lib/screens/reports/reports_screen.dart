@@ -52,14 +52,15 @@ extension on _ReportKind {
     _ReportKind.financial => [
       'Project',
       'Client',
-      'Contract value',
+      'Total Project Value',
       'Budget',
       'Received',
-      'Remaining',
-      'Office benefit 30%',
-      'Total spent',
-      'Expense ratio',
-      'Net margin',
+      'Receivable',
+      'Office Benefit',
+      'Total Spent',
+      'Expense Ratio',
+      'Net Revenue',
+      'Margin',
       'Status',
     ],
     _ReportKind.expenses => [
@@ -70,8 +71,8 @@ extension on _ReportKind {
       'Base Cost',
       'VAT / Tax',
       'Total Amount',
-      'Receipt',
-      'Details / Meal',
+      'Receipt Status',
+      'Details / Meal Info',
       'Justification',
       'Status',
       'Rejection Reason',
@@ -79,16 +80,16 @@ extension on _ReportKind {
     _ReportKind.tasks => [
       'Task',
       'Project',
-      'Assignees',
-      'Due date',
+      'Assigned To',
+      'Due Date',
       'Priority',
       'Status',
     ],
     _ReportKind.leaves => [
       'Employee',
-      'Leave type',
-      'Start date',
-      'End date',
+      'Leave Type',
+      'From Date',
+      'To Date',
       'Days',
       'Reason',
       'Status',
@@ -98,8 +99,8 @@ extension on _ReportKind {
       'Date',
       'Department',
       'Shift',
-      'Time',
-      'Work location',
+      'Check-in Time',
+      'Work Mode',
       'Notes / Reason',
       'Status',
     ],
@@ -107,10 +108,10 @@ extension on _ReportKind {
       'Employee',
       'Department',
       'Designation',
-      'Base salary',
+      'Base Salary',
       'Allowances',
       'Deductions',
-      'Net salary',
+      'Net Payable',
       'Status',
     ],
   };
@@ -255,9 +256,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     .where((e) => e.projectId == p.id && e.status == ExpenseStatus.approved)
                     .fold(0.0, (sum, e) => sum + e.totalCost);
                 final contractVal = p.grossProjectValue;
-                final officeBenefit = contractVal * (p.officeBenefitRate > 0 ? p.officeBenefitRate : 0.30);
-                final expenseRatioStr = contractVal > 0 ? '${((spent / contractVal) * 100).toStringAsFixed(1)}%' : '0%';
-                final netMarginStr = contractVal > 0 ? '${(((contractVal - spent) / contractVal) * 100).toStringAsFixed(1)}%' : '0%';
+                final afterTaxVal = (contractVal - p.calculatedTax).clamp(0.0, double.infinity);
+                final officeBenefit = contractVal * p.officeBenefitRate;
+                final expenseRatioStr = p.budget > 0
+                    ? '${((spent / p.budget) * 100).toStringAsFixed(1)}%'
+                    : (contractVal > 0 ? '${((spent / contractVal) * 100).toStringAsFixed(1)}%' : '0%');
+                final netRevenue = (afterTaxVal - spent).clamp(0.0, double.infinity);
+                final netMarginStr = afterTaxVal > 0 ? '${((netRevenue / afterTaxVal) * 100).toStringAsFixed(1)}%' : '0%';
                 return {
                   'id': p.id,
                   'projectId': p.id,
@@ -266,10 +271,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   'contractValue': contractVal,
                   'budget': p.budget,
                   'totalReceived': p.amountReceived,
-                  'remaining': (contractVal - p.amountReceived).clamp(0, double.infinity),
+                  'remaining': (contractVal - p.amountReceived).clamp(0.0, double.infinity),
                   'officeBenefit': officeBenefit,
                   'totalSpent': spent,
                   'expenseRatio': expenseRatioStr,
+                  'netRevenue': netRevenue,
                   'netMargin': netMarginStr,
                   'date': p.startDate.toIso8601String(),
                   'status': p.status.displayName,
@@ -286,11 +292,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 final taxVatStr = taxVat > 0 ? CurrencyFormatter.format(taxVat) : '৳0';
                 final hasRcpt = e.hasReceipt || (e.receiptPhotoUrl != null && e.receiptPhotoUrl!.isNotEmpty) || e.receiptPhotoUrls.isNotEmpty;
                 final detailsStr = e.foodDetails != null
-                    ? '${e.foodDetails!.mealType} (${e.foodDetails!.numberOfPeople} ppl)'
+                    ? '${e.foodDetails!.mealType} (${e.foodDetails!.numberOfPeople} people)'
                     : (e.note.isNotEmpty ? e.note : '—');
                 return {
                   'id': e.id,
                   'date': e.date.toIso8601String(),
+                  'expenseType': (e.projectId.isEmpty) ? 'office' : 'project',
                   'projectId': e.projectId,
                   'projectName': e.projectName,
                   'employeeId': e.employeeId,
@@ -458,6 +465,30 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               projectId: value == 'all' ? null : value,
               clearProject: value == 'all',
             ),
+            'client' => _filters.copyWith(
+              client: value == 'all' ? null : value,
+              clearClient: value == 'all',
+            ),
+            'department' => _filters.copyWith(
+              department: value == 'all' ? null : value,
+              clearDepartment: value == 'all',
+            ),
+            'expenseType' => _filters.copyWith(
+              expenseType: value == 'all' ? null : value,
+              clearExpenseType: value == 'all',
+            ),
+            'receiptStatus' => _filters.copyWith(
+              receiptStatus: value == 'all' ? null : value,
+              clearReceiptStatus: value == 'all',
+            ),
+            'priority' => _filters.copyWith(
+              priority: value == 'all' ? null : value,
+              clearPriority: value == 'all',
+            ),
+            'shift' => _filters.copyWith(
+              shift: value == 'all' ? null : value,
+              clearShift: value == 'all',
+            ),
             'status' => _filters.copyWith(
               status: value == 'all' ? null : value,
               clearStatus: value == 'all',
@@ -486,6 +517,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       'officeBenefit',
       'totalSpent',
       'expenseRatio',
+      'netRevenue',
       'netMargin',
       'status',
     ],
@@ -556,34 +588,103 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         rows
             .map((r) => keys.map((key) => _displayValue(r[key], key)).toList())
             .toList();
+    String sanitizeForDoc(String text) =>
+        text.replaceAll('৳', 'BDT ').replaceAll('—', '-');
+    final docValues =
+        values
+            .map((r) => r.map(sanitizeForDoc).toList())
+            .toList();
+    if (rows.length > 1 &&
+        (_kind == _ReportKind.financial ||
+            _kind == _ReportKind.expenses ||
+            _kind == _ReportKind.payroll ||
+            _kind == _ReportKind.leaves)) {
+      final totalUiRow = <String>[];
+      for (var i = 0; i < keys.length; i++) {
+        if (i == 0) {
+          totalUiRow.add('Total');
+          continue;
+        }
+        final k = keys[i];
+        final lower = k.toLowerCase();
+        if (lower == 'amount' ||
+            lower == 'budget' ||
+            lower == 'contractvalue' ||
+            lower == 'remaining' ||
+            lower == 'totalreceived' ||
+            lower == 'officebenefit' ||
+            lower == 'totalspent' ||
+            lower == 'netrevenue' ||
+            lower == 'basecost' ||
+            lower == 'basesalary' ||
+            lower == 'allowances' ||
+            lower == 'deductions' ||
+            lower == 'netsalary') {
+          final sum = rows.fold<double>(
+            0.0,
+            (acc, r) => acc + ((r[k] as num?)?.toDouble() ?? 0.0),
+          );
+          totalUiRow.add(CurrencyFormatter.format(sum));
+        } else if (_kind == _ReportKind.leaves && k == 'days') {
+          final sum = rows.fold<int>(
+            0,
+            (acc, r) => acc + ((r[k] as num?)?.toInt() ?? 0),
+          );
+          totalUiRow.add('$sum days');
+        } else {
+          totalUiRow.add('');
+        }
+      }
+      values.add(totalUiRow);
+      docValues.add(totalUiRow.map(sanitizeForDoc).toList());
+    }
+    final subtitle =
+        '${rows.length} ${rows.length == 1 ? 'record' : 'records'}  •  Generated ${DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now())}';
     try {
       if (format == _ReportFormat.pdf) {
         final doc = pw.Document();
         doc.addPage(
           pw.MultiPage(
-            pageFormat: PdfPageFormat.a4,
+            pageFormat:
+                headers.length > 6
+                    ? PdfPageFormat.a4.landscape
+                    : PdfPageFormat.a4,
+            margin: const pw.EdgeInsets.all(24),
             build:
                 (_) => [
                   pw.Text(
-                    _kind.label,
+                    'GEOSPATIAL WORKS ERP — ${_kind.label.toUpperCase()} REPORT',
                     style: pw.TextStyle(
-                      fontSize: 20,
+                      fontSize: 15,
                       fontWeight: pw.FontWeight.bold,
+                      color: PdfColors.indigo900,
                     ),
                   ),
-                  pw.SizedBox(height: 14),
+                  pw.SizedBox(height: 4),
+                  pw.Text(
+                    sanitizeForDoc(subtitle),
+                    style: const pw.TextStyle(
+                      fontSize: 9,
+                      color: PdfColors.grey700,
+                    ),
+                  ),
+                  pw.SizedBox(height: 12),
                   pw.TableHelper.fromTextArray(
                     headers: headers,
-                    data: values,
+                    data: docValues,
                     headerStyle: pw.TextStyle(
+                      fontSize: 8,
                       fontWeight: pw.FontWeight.bold,
                       color: PdfColors.white,
                     ),
                     headerDecoration: const pw.BoxDecoration(
                       color: PdfColors.indigo700,
                     ),
-                    cellStyle: const pw.TextStyle(fontSize: 8),
-                    cellPadding: const pw.EdgeInsets.all(6),
+                    cellStyle: const pw.TextStyle(fontSize: 7.5),
+                    cellPadding: const pw.EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 4,
+                    ),
                   ),
                 ],
           ),
@@ -617,7 +718,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         if (!delivered) return;
       } else {
         final delivered = await _deliverExport(
-          bytes: _buildDocx(_kind.label, headers, values),
+          bytes: _buildDocx(_kind.label, headers, docValues),
           fileName: '$name.docx',
           mimeType:
               'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -669,6 +770,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         lowerKey == 'totalreceived' ||
         lowerKey == 'officebenefit' ||
         lowerKey == 'totalspent' ||
+        lowerKey == 'netrevenue' ||
         lowerKey == 'basecost' ||
         lowerKey == 'basesalary' ||
         lowerKey == 'allowances' ||
@@ -776,6 +878,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           _filters.from,
           _filters.to,
           _filters.projectId,
+          _filters.client,
+          _filters.department,
+          _filters.expenseType,
+          _filters.receiptStatus,
+          _filters.priority,
+          _filters.shift,
           _filters.status,
           _filters.category,
           _filters.userId,
@@ -1032,14 +1140,55 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              _filterDropdown(context, 'Project', _filters.projectId, {
-                'all': 'All projects',
-                for (final p in _projects) p.id: p.name,
-              }, 'project'),
-              _filterDropdown(context, 'Employee', _filters.userId, {
-                'all': 'All employees',
-                for (final u in _users) u.id: u.name,
-              }, 'user'),
+              if (_kind == _ReportKind.financial ||
+                  _kind == _ReportKind.expenses ||
+                  _kind == _ReportKind.tasks)
+                _filterDropdown(context, 'Project', _filters.projectId, {
+                  'all': 'All projects',
+                  for (final p in _projects) p.id: p.name,
+                }, 'project'),
+              if (_kind == _ReportKind.financial)
+                _filterDropdown(context, 'Client', _filters.client, {
+                  'all': 'All clients',
+                  for (final c in _options('client')) c.toLowerCase(): c,
+                }, 'client'),
+              if (_kind != _ReportKind.financial)
+                _filterDropdown(context, 'Employee', _filters.userId, {
+                  'all': 'All employees',
+                  for (final u in _users) u.id: u.name,
+                }, 'user'),
+              if ((_kind == _ReportKind.attendance || _kind == _ReportKind.payroll) &&
+                  _options('department').isNotEmpty)
+                _filterDropdown(context, 'Department', _filters.department, {
+                  'all': 'All departments',
+                  for (final d in _options('department')) d.toLowerCase(): d,
+                }, 'department'),
+              if (_kind == _ReportKind.attendance)
+                _filterDropdown(context, 'Shift', _filters.shift, {
+                  'all': 'All shifts',
+                  'morning': 'Morning Shift',
+                  'afternoon': 'Afternoon Shift',
+                }, 'shift'),
+              if (_kind == _ReportKind.expenses) ...[
+                _filterDropdown(context, 'Expense Type', _filters.expenseType, {
+                  'all': 'All types',
+                  'project': 'Project Expense',
+                  'office': 'Office Expense',
+                }, 'expenseType'),
+                _filterDropdown(context, 'Receipt', _filters.receiptStatus, {
+                  'all': 'All receipts',
+                  'attached': 'Attached',
+                  'missing': 'No receipt',
+                }, 'receiptStatus'),
+              ],
+              if (_kind == _ReportKind.tasks)
+                _filterDropdown(context, 'Priority', _filters.priority, {
+                  'all': 'All priorities',
+                  'low': 'Low',
+                  'medium': 'Medium',
+                  'high': 'High',
+                  'urgent': 'Urgent',
+                }, 'priority'),
               _filterDropdown(context, 'Status', _filters.status, {
                 'all': 'All statuses',
                 for (final s in _options('status')) s.toLowerCase(): s,
@@ -1147,10 +1296,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       case _ReportKind.financial:
         final totalContract = rows.fold(0.0, (sum, r) => sum + ((r['contractValue'] as num?)?.toDouble() ?? 0.0));
         final totalRecv = rows.fold(0.0, (sum, r) => sum + ((r['totalReceived'] as num?)?.toDouble() ?? 0.0));
-        final totalOfficeBenefit = rows.fold(0.0, (sum, r) => sum + ((r['officeBenefit'] as num?)?.toDouble() ?? 0.0));
-        kpis.add({'label': 'Total Value', 'value': CurrencyFormatter.format(totalContract)});
+        final totalSpent = rows.fold(0.0, (sum, r) => sum + ((r['totalSpent'] as num?)?.toDouble() ?? 0.0));
+        final totalNetRev = rows.fold(0.0, (sum, r) => sum + ((r['netRevenue'] as num?)?.toDouble() ?? 0.0));
+        kpis.add({'label': 'Total Project Value', 'value': CurrencyFormatter.format(totalContract)});
         kpis.add({'label': 'Received', 'value': CurrencyFormatter.format(totalRecv)});
-        kpis.add({'label': 'Office 30%', 'value': CurrencyFormatter.format(totalOfficeBenefit)});
+        kpis.add({'label': 'Total Spent', 'value': CurrencyFormatter.format(totalSpent)});
+        kpis.add({'label': 'Net Revenue', 'value': CurrencyFormatter.format(totalNetRev)});
         break;
       case _ReportKind.expenses:
         final totalExp = rows.fold(0.0, (sum, r) => sum + ((r['amount'] as num?)?.toDouble() ?? 0.0));
