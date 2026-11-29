@@ -25,13 +25,8 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     await PushNotificationService.instance.initialize(isBackground: true);
   } catch (_) {}
 
-  final data = message.data;
   final notification = message.notification;
-
-  // Extract title/body from notification payload first, then fall back to data fields
-  final title = notification?.title ?? data['title'] ?? 'GW SpendWise Alert';
-  final body = notification?.body ?? data['body'] ?? data['message'] ?? '';
-  final type = data['type']?.toString().toLowerCase() ?? 'general';
+  final data = message.data;
   final notifId = message.messageId ?? data['notificationId']?.toString();
 
   // If the message contains a notification payload, Android/iOS system tray
@@ -42,27 +37,53 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     return;
   }
 
+  await _displayFcmDataNotification(message, logTag: 'FCM-BG');
+}
+
+/// Filters out silent/empty FCM data payloads and routes valid alerts to the proper channel.
+Future<void> _displayFcmDataNotification(
+  RemoteMessage message, {
+  required String logTag,
+}) async {
+  final notification = message.notification;
+  final data = message.data;
+
+  final rawTitle = (notification?.title ?? data['title'] ?? '').toString().trim();
+  final rawBody = (notification?.body ?? data['body'] ?? data['message'] ?? '').toString().trim();
+  final type = data['type']?.toString().toLowerCase() ?? 'general';
+  final notifId = message.messageId ?? data['notificationId']?.toString();
+  final isSilent = data['silent']?.toString().toLowerCase() == 'true' ||
+      type == 'silent_sync' ||
+      rawTitle.isEmpty ||
+      rawBody.isEmpty;
+
+  // Never display a blank, title-only, or silent data-only FCM ping.
+  if (isSilent) {
+    debugPrint('[$logTag] Silent/incomplete data message ignored: $notifId');
+    return;
+  }
+
   try {
     if (type.contains('chat')) {
       await PushNotificationService.instance.showChatAlert(
-        title: title,
-        body: body,
+        title: rawTitle,
+        body: rawBody,
         channelId: (data['channelId'] ?? '').toString(),
         notificationId: notifId,
         payload: NotificationRouter.encode(data),
       );
     } else if (type.contains('expense')) {
       await PushNotificationService.instance.showExpenseAlert(
-        title: title,
-        body: body,
+        title: rawTitle,
+        body: rawBody,
         expenseId: data['expenseId'] ?? data['relatedExpenseId'],
         notificationId: notifId,
         payload: NotificationRouter.encode(data),
       );
     } else if (type.contains('attendance')) {
       await PushNotificationService.instance.showAttendanceReminder(
-        title: title,
-        body: body,
+        title: rawTitle,
+        body: rawBody,
         notificationId: notifId,
         payload: NotificationRouter.encode(data),
       );
@@ -77,23 +98,23 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       } catch (_) {}
       if (isAdmin) {
         await PushNotificationService.instance.showEmployeeRegistrationAlert(
-          title: title,
-          body: body,
+          title: rawTitle,
+          body: rawBody,
           notificationId: notifId,
           payload: NotificationRouter.encode(data),
         );
       }
     } else {
       await PushNotificationService.instance.showImmediate(
-        title: title,
-        body: body,
+        title: rawTitle,
+        body: rawBody,
         channel: 'high_importance_channel',
         notificationId: notifId,
         payload: NotificationRouter.encode(data),
       );
     }
   } catch (e) {
-    debugPrint('[FCM-BG] Background notification display error: $e');
+    debugPrint('[$logTag] Notification display error: $e');
   }
 }
 
@@ -156,13 +177,8 @@ class FcmService {
       // Foreground message listener
       FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
         debugPrint('[FCM] Foreground message received: ${message.messageId}');
-        final notification = message.notification;
         final data = message.data;
-        final title = notification?.title ?? data['title'] ?? 'GW SpendWise Alert';
-        final body = notification?.body ?? data['body'] ?? data['message'] ?? '';
         final type = data['type']?.toString().toLowerCase() ?? 'general';
-
-        final notifId = message.messageId ?? data['notificationId']?.toString();
 
         // Immediately trigger reactive sync across all providers
         RealtimeSyncService.instance.triggerImmediateSync(
@@ -170,55 +186,7 @@ class FcmService {
           payload: data,
         );
 
-        if (type.contains('chat')) {
-          await PushNotificationService.instance.showChatAlert(
-            title: title,
-            body: body,
-            channelId: (data['channelId'] ?? '').toString(),
-            notificationId: notifId,
-            payload: NotificationRouter.encode(data),
-          );
-        } else if (type.contains('expense')) {
-          await PushNotificationService.instance.showExpenseAlert(
-            title: title,
-            body: body,
-            expenseId: data['expenseId'] ?? data['relatedExpenseId'],
-            notificationId: notifId,
-            payload: NotificationRouter.encode(data),
-          );
-        } else if (type.contains('attendance')) {
-          await PushNotificationService.instance.showAttendanceReminder(
-            title: title,
-            body: body,
-            notificationId: notifId,
-            payload: NotificationRouter.encode(data),
-          );
-        } else if (type.contains('registration') || type.contains('employee')) {
-          // Registration notifications are ADMIN-ONLY: check stored user role
-          bool isAdmin = false;
-          try {
-            final prefs = await SharedPreferences.getInstance();
-            final userJson = prefs.getString('gw_session_user_data') ?? '';
-            isAdmin = userJson.contains('"role":"mainAdmin"') ||
-                userJson.contains('"role": "mainAdmin"');
-          } catch (_) {}
-          if (isAdmin) {
-            await PushNotificationService.instance.showEmployeeRegistrationAlert(
-              title: title,
-              body: body,
-              notificationId: notifId,
-              payload: NotificationRouter.encode(data),
-            );
-          }
-        } else {
-          await PushNotificationService.instance.showImmediate(
-            title: title,
-            body: body,
-            channel: 'high_importance_channel',
-            notificationId: notifId,
-            payload: NotificationRouter.encode(data),
-          );
-        }
+        await _displayFcmDataNotification(message, logTag: 'FCM');
       });
 
       // Tapped a system-tray FCM notification while app was in background

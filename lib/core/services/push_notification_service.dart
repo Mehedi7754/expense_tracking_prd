@@ -109,6 +109,7 @@ class PushNotificationService {
     String? payload,
   }) async {
     if (!_initialized || kIsWeb) return;
+    if (title.trim().isEmpty || body.trim().isEmpty) return;
 
     // Skip showing reminder pop-ups on weekends (Friday & Saturday = BD weekend)
     final now = DateTime.now();
@@ -230,6 +231,15 @@ class PushNotificationService {
     String? notificationId,
   }) async {
     if (!_initialized || kIsWeb) return;
+
+    final cleanTitle = title.trim();
+    final cleanBody = body.trim();
+    if (cleanTitle.isEmpty || cleanBody.isEmpty) {
+      debugPrint(
+        '[PushNotificationService] Blocked incomplete notification: title="$cleanTitle", body="$cleanBody"',
+      );
+      return;
+    }
 
     if (notificationId != null && notificationId.isNotEmpty) {
       if (_deliveredNotificationIds.contains(notificationId)) {

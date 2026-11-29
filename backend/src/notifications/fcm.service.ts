@@ -230,12 +230,21 @@ export class FcmService implements OnModuleInit {
     body: string,
     data: Record<string, string> = {},
   ) {
+    const cleanTitle = (title || '').trim();
+    const cleanBody = (body || '').trim();
+    if (!cleanTitle || !cleanBody) {
+      this.logger.warn(
+        `Blocked empty/incomplete FCM push (title="${cleanTitle}", body="${cleanBody}")`,
+      );
+      return;
+    }
+
     const stringData: Record<string, string> = {};
     for (const [key, val] of Object.entries(data)) {
       stringData[key] = String(val ?? '');
     }
-    stringData.title = title;
-    stringData.body = body;
+    stringData.title = cleanTitle;
+    stringData.body = cleanBody;
 
     const uniqueTokens = Array.from(new Set(tokens.filter(Boolean)));
     if (uniqueTokens.length === 0) return;
