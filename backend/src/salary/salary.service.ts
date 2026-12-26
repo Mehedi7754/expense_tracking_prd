@@ -264,7 +264,7 @@ export class SalaryService {
   async getLeaves(userId?: string, month?: number, year?: number, reviewer?: { id: string; role: string; assignedProjectIds?: string[] }) {
     let sql = `
       SELECT l.id, l.user_id, l.start_date::text, l.end_date::text, l.leave_type,
-             l.reason, l.is_approved, l.status, u.full_name, u.email, u.avatar_url
+             l.reason, l.is_approved, l.status, l.created_at, l.updated_at, u.full_name, u.email, u.avatar_url
       FROM leave_records l
       JOIN users u ON u.id = l.user_id
     `;
@@ -310,6 +310,8 @@ export class SalaryService {
       reason: r.reason,
       isApproved: r.is_approved,
       status: r.status,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
     }));
   }
 

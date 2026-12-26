@@ -37,6 +37,58 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       await this.pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_code VARCHAR(64);');
       await this.pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS home_latitude NUMERIC(10, 7);');
       await this.pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS home_longitude NUMERIC(10, 7);');
+      await this.pool.query(`
+        CREATE TABLE IF NOT EXISTS hr_timesheets (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          project_id UUID REFERENCES projects(id) ON DELETE SET NULL,
+          work_date DATE NOT NULL,
+          hours NUMERIC(5,2) NOT NULL CHECK (hours > 0 AND hours <= 24),
+          work_summary TEXT NOT NULL,
+          status VARCHAR(16) NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted', 'approved', 'rejected')),
+          reviewed_by UUID REFERENCES users(id),
+          reviewed_at TIMESTAMPTZ,
+          review_note TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_hr_timesheets_user_date ON hr_timesheets (user_id, work_date DESC);
+        CREATE TABLE IF NOT EXISTS project_salary_allocations (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          payroll_month DATE NOT NULL,
+          amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+          notes TEXT,
+          created_by UUID REFERENCES users(id),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          UNIQUE (project_id, user_id, payroll_month)
+        );
+        CREATE INDEX IF NOT EXISTS idx_salary_allocations_month ON project_salary_allocations (payroll_month, project_id);
+        CREATE TABLE IF NOT EXISTS employee_advances (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+          purpose TEXT NOT NULL,
+          status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'settled')),
+          outstanding_amount NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (outstanding_amount >= 0),
+          requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          reviewed_by UUID REFERENCES users(id),
+          reviewed_at TIMESTAMPTZ,
+          review_note TEXT,
+          settled_at TIMESTAMPTZ
+        );
+        CREATE INDEX IF NOT EXISTS idx_employee_advances_user ON employee_advances (user_id, requested_at DESC);
+        CREATE TABLE IF NOT EXISTS employee_advance_settlements (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          advance_id UUID NOT NULL REFERENCES employee_advances(id) ON DELETE CASCADE,
+          amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+          note TEXT,
+          recorded_by UUID NOT NULL REFERENCES users(id),
+          recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
       await this.pool.query("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_employee_code_unique ON users (LOWER(employee_code)) WHERE employee_code IS NOT NULL AND employee_code <> '';");
       await this.pool.query('ALTER TABLE users ALTER COLUMN department DROP NOT NULL;').catch(() => {});
       await this.pool.query('ALTER TABLE users ALTER COLUMN designation DROP NOT NULL;').catch(() => {});

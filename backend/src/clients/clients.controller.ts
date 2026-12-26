@@ -5,6 +5,7 @@ import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('main_admin', 'admin')
 @Controller('clients')
 export class ClientsController {
   constructor(private readonly clientsService: ClientsService) {}
@@ -14,7 +15,6 @@ export class ClientsController {
     return this.clientsService.findAll();
   }
 
-  @Roles('main_admin', 'project_manager')
   @Post()
   async createClient(@Body() body: any) {
     return this.clientsService.create(body);

@@ -76,6 +76,61 @@ export class UsersService {
     }));
   }
 
+  async getDepartmentOverview(actor: { id: string; role: string }) {
+    const departments = await this.getDepartments();
+    const canManage = ['main_admin', 'admin'].includes(actor.role);
+    let ownDepartment = '';
+    if (!canManage) {
+      const self = await this.db.query('SELECT department FROM users WHERE id = $1', [actor.id]);
+      if (!self.rows.length) throw new NotFoundException('User not found');
+      ownDepartment = String(self.rows[0].department || '');
+      if (!ownDepartment.trim()) {
+        return { departments, ownDepartment, canManage, members: [] };
+      }
+    }
+
+    const members = await this.db.query(
+      `SELECT u.id, u.full_name, u.department, u.designation, u.avatar_url, u.is_active,
+              ${
+                canManage
+                  ? `u.employee_code, u.email, u.phone, u.role, u.created_at,
+                     u.date_of_birth, u.address, u.joining_date, u.employment_type, u.reporting_to,
+                     u.expertise, u.skills, u.basic_salary, u.allowances, u.bank_name, u.account_number,
+                     u.benefits, u.insurance, u.emergency_contact, u.documents, u.history,
+                     COALESCE(ARRAY_AGG(pm.project_id) FILTER (WHERE pm.project_id IS NOT NULL), '{}') AS assigned_project_ids`
+                  : `NULL::text AS employee_code, NULL::text AS email, NULL::text AS phone, NULL::text AS role, NULL::timestamptz AS created_at,
+                     NULL::date AS date_of_birth, NULL::text AS address, NULL::date AS joining_date, NULL::text AS employment_type, NULL::text AS reporting_to,
+                     NULL::text AS expertise, '{}'::text[] AS skills, NULL::numeric AS basic_salary, NULL::numeric AS allowances, NULL::text AS bank_name, NULL::text AS account_number,
+                     '{}'::text[] AS benefits, NULL::text AS insurance, NULL::text AS emergency_contact, '[]'::jsonb AS documents, '[]'::jsonb AS history,
+                     '{}'::uuid[] AS assigned_project_ids`
+              }
+       FROM users u
+       LEFT JOIN project_members pm ON pm.user_id = u.id
+       ${canManage ? '' : 'WHERE LOWER(TRIM(u.department)) = LOWER(TRIM($1::text))'}
+       GROUP BY u.id
+       ORDER BY u.full_name ASC`,
+      canManage ? [] : [ownDepartment],
+    );
+
+    return {
+      departments,
+      ownDepartment,
+      canManage,
+      members: members.rows.map((row) =>
+        canManage
+          ? this.formatUserRow(row)
+          : {
+              id: row.id,
+              name: row.full_name,
+              department: row.department || '',
+              designation: row.designation || '',
+              avatarUrl: row.avatar_url || null,
+              isActive: row.is_active,
+            },
+      ),
+    };
+  }
+
   async createDepartment(input: unknown) {
     const name = this.cleanDepartmentName(input);
     try {
@@ -145,9 +200,85 @@ export class UsersService {
     return name;
   }
 
+  private formatUserRow(r: any) {
+    const fmtDate = (v: any) => {
+      if (!v) return null;
+      if (v instanceof Date) return v.toISOString().slice(0, 10);
+      return String(v).slice(0, 10);
+    };
+    return {
+      id: r.id,
+      employeeCode: r.employee_code || '',
+      name: r.full_name,
+      email: r.email,
+      role: r.role,
+      department: r.department || '',
+      designation: r.designation || '',
+      phone: r.phone || '',
+      avatarUrl: r.avatar_url,
+      isActive: r.is_active,
+      is_active: r.is_active,
+      isApproved: r.is_active,
+      is_approved: r.is_active,
+      dateOfBirth: fmtDate(r.date_of_birth),
+      date_of_birth: fmtDate(r.date_of_birth),
+      address: r.address || '',
+      joiningDate: fmtDate(r.joining_date),
+      joining_date: fmtDate(r.joining_date),
+      employmentType: r.employment_type || '',
+      employment_type: r.employment_type || '',
+      reportingTo: r.reporting_to || '',
+      reporting_to: r.reporting_to || '',
+      expertise: r.expertise || '',
+      skills: Array.isArray(r.skills) ? r.skills : [],
+      basicSalary: r.basic_salary != null ? Number(r.basic_salary) : null,
+      basic_salary: r.basic_salary != null ? Number(r.basic_salary) : null,
+      allowances: r.allowances != null ? Number(r.allowances) : null,
+      bankName: r.bank_name || '',
+      bank_name: r.bank_name || '',
+      accountNumber: r.account_number || '',
+      account_number: r.account_number || '',
+      benefits: Array.isArray(r.benefits) ? r.benefits : [],
+      insurance: r.insurance || '',
+      emergencyContact: r.emergency_contact || '',
+      emergency_contact: r.emergency_contact || '',
+      documents: Array.isArray(r.documents) ? r.documents : [],
+      history: Array.isArray(r.history) ? r.history : [],
+      assignedProjectIds: r.assigned_project_ids || [],
+      assigned_project_ids: r.assigned_project_ids || [],
+      createdAt: r.created_at,
+      created_at: r.created_at,
+    };
+  }
+
+  private toStringArray(value: unknown): string[] {
+    if (Array.isArray(value)) {
+      return value.map((item) => String(item).trim()).filter(Boolean);
+    }
+    if (typeof value === 'string') {
+      return value.split(',').map((item) => item.trim()).filter(Boolean);
+    }
+    return [];
+  }
+
+  private toNullableNumber(value: unknown): number | null {
+    if (value === null || value === undefined || value === '') return null;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  private toNullableDate(value: unknown): string | null {
+    if (!value || typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null;
+  }
+
   async findAll(query?: string) {
     let sql = `
       SELECT u.id, u.employee_code, u.email, u.full_name, u.role, u.department, u.designation, u.phone, u.avatar_url, u.is_active, u.created_at,
+             u.date_of_birth, u.address, u.joining_date, u.employment_type, u.reporting_to,
+             u.expertise, u.skills, u.basic_salary, u.allowances, u.bank_name, u.account_number,
+             u.benefits, u.insurance, u.emergency_contact, u.documents, u.history,
              COALESCE(ARRAY_AGG(pm.project_id) FILTER (WHERE pm.project_id IS NOT NULL), '{}') AS assigned_project_ids
       FROM users u
       LEFT JOIN project_members pm ON pm.user_id = u.id
@@ -162,30 +293,15 @@ export class UsersService {
     sql += ` GROUP BY u.id ORDER BY u.full_name ASC`;
 
     const res = await this.db.query(sql, params);
-    return res.rows.map((r) => ({
-      id: r.id,
-      employeeCode: r.employee_code || '',
-      name: r.full_name,
-      email: r.email,
-      role: r.role,
-      department: r.department || '',
-      designation: r.designation || '',
-      phone: r.phone || '',
-      avatarUrl: r.avatar_url,
-      isActive: r.is_active,
-      is_active: r.is_active,
-      isApproved: r.is_active,
-      is_approved: r.is_active,
-      assignedProjectIds: r.assigned_project_ids || [],
-      assigned_project_ids: r.assigned_project_ids || [],
-      createdAt: r.created_at,
-      created_at: r.created_at,
-    }));
+    return res.rows.map((r) => this.formatUserRow(r));
   }
 
   async findByEmail(email: string) {
     const res = await this.db.query(
       `SELECT u.id, u.employee_code, u.email, u.full_name, u.role, u.department, u.designation, u.phone, u.avatar_url, u.is_active, u.created_at,
+              u.date_of_birth, u.address, u.joining_date, u.employment_type, u.reporting_to,
+              u.expertise, u.skills, u.basic_salary, u.allowances, u.bank_name, u.account_number,
+              u.benefits, u.insurance, u.emergency_contact, u.documents, u.history, u.history,
               COALESCE(ARRAY_AGG(pm.project_id) FILTER (WHERE pm.project_id IS NOT NULL), '{}') AS assigned_project_ids
        FROM users u
        LEFT JOIN project_members pm ON pm.user_id = u.id
@@ -195,31 +311,15 @@ export class UsersService {
     );
 
     if (!res.rows.length) return null;
-    const r = res.rows[0];
-    return {
-      id: r.id,
-      employeeCode: r.employee_code || '',
-      name: r.full_name,
-      email: r.email,
-      role: r.role,
-      department: r.department || '',
-      designation: r.designation || '',
-      phone: r.phone || '',
-      avatarUrl: r.avatar_url,
-      isActive: r.is_active,
-      is_active: r.is_active,
-      isApproved: r.is_active,
-      is_approved: r.is_active,
-      assignedProjectIds: r.assigned_project_ids || [],
-      assigned_project_ids: r.assigned_project_ids || [],
-      createdAt: r.created_at,
-      created_at: r.created_at,
-    };
+    return this.formatUserRow(res.rows[0]);
   }
 
   async findOne(id: string) {
     const res = await this.db.query(
       `SELECT u.id, u.employee_code, u.email, u.full_name, u.role, u.department, u.designation, u.phone, u.avatar_url, u.is_active, u.created_at,
+              u.date_of_birth, u.address, u.joining_date, u.employment_type, u.reporting_to,
+              u.expertise, u.skills, u.basic_salary, u.allowances, u.bank_name, u.account_number,
+              u.benefits, u.insurance, u.emergency_contact, u.documents, u.history, u.history,
               COALESCE(ARRAY_AGG(pm.project_id) FILTER (WHERE pm.project_id IS NOT NULL), '{}') AS assigned_project_ids
        FROM users u
        LEFT JOIN project_members pm ON pm.user_id = u.id
@@ -228,26 +328,7 @@ export class UsersService {
       [id],
     );
     if (!res.rows.length) return null;
-    const r = res.rows[0];
-    return {
-      id: r.id,
-      employeeCode: r.employee_code || '',
-      name: r.full_name,
-      email: r.email,
-      role: r.role,
-      department: r.department || '',
-      designation: r.designation || '',
-      phone: r.phone || '',
-      avatarUrl: r.avatar_url,
-      isActive: r.is_active,
-      is_active: r.is_active,
-      isApproved: r.is_active,
-      is_approved: r.is_active,
-      assignedProjectIds: r.assigned_project_ids || [],
-      assigned_project_ids: r.assigned_project_ids || [],
-      createdAt: r.created_at,
-      created_at: r.created_at,
-    };
+    return this.formatUserRow(res.rows[0]);
   }
 
   async create(data: any, creator?: any) {
@@ -292,20 +373,67 @@ export class UsersService {
 
     const res = await this.db.transaction(async (client) => {
       const created = await client.query(
-        `INSERT INTO users (email, password_hash, full_name, role, department, designation, employee_code, phone, is_active)
-       VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, TRUE)
-       ON CONFLICT (email) DO UPDATE
-       SET full_name = EXCLUDED.full_name,
-           password_hash = EXCLUDED.password_hash,
-           role = EXCLUDED.role,
-           department = EXCLUDED.department,
-           designation = EXCLUDED.designation,
-           employee_code = EXCLUDED.employee_code,
-           phone = EXCLUDED.phone,
-           is_active = TRUE,
-           updated_at = NOW()
-       RETURNING id, employee_code, email, full_name, role, department, designation, phone, avatar_url, is_active`,
-        [email, passwordHash, fullName, role, department, designation, employeeCode, phone],
+        `INSERT INTO users (
+           email, password_hash, full_name, role, department, designation, employee_code, phone, is_active,
+           date_of_birth, address, joining_date, employment_type, reporting_to, expertise, skills,
+           basic_salary, allowances, bank_name, account_number, benefits, insurance, emergency_contact, documents, history
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, TRUE,
+                 $9, $10, $11, $12, $13, $14, $15,
+                 $16, $17, $18, $19, $20, $21, $22, $23::jsonb, $24::jsonb)
+         ON CONFLICT (email) DO UPDATE
+         SET full_name = EXCLUDED.full_name,
+             password_hash = EXCLUDED.password_hash,
+             role = EXCLUDED.role,
+             department = EXCLUDED.department,
+             designation = EXCLUDED.designation,
+             employee_code = EXCLUDED.employee_code,
+             phone = EXCLUDED.phone,
+             date_of_birth = EXCLUDED.date_of_birth,
+             address = EXCLUDED.address,
+             joining_date = EXCLUDED.joining_date,
+             employment_type = EXCLUDED.employment_type,
+             reporting_to = EXCLUDED.reporting_to,
+             expertise = EXCLUDED.expertise,
+             skills = EXCLUDED.skills,
+             basic_salary = EXCLUDED.basic_salary,
+             allowances = EXCLUDED.allowances,
+             bank_name = EXCLUDED.bank_name,
+             account_number = EXCLUDED.account_number,
+             benefits = EXCLUDED.benefits,
+             insurance = EXCLUDED.insurance,
+             emergency_contact = EXCLUDED.emergency_contact,
+             documents = EXCLUDED.documents,
+             history = EXCLUDED.history,
+             is_active = TRUE,
+             updated_at = NOW()
+         RETURNING id`,
+        [
+          email,
+          passwordHash,
+          fullName,
+          role,
+          department,
+          designation,
+          employeeCode,
+          phone,
+          this.toNullableDate(data.dateOfBirth ?? data.date_of_birth),
+          (data.address ?? '').toString().trim() || null,
+          this.toNullableDate(data.joiningDate ?? data.joining_date),
+          (data.employmentType ?? data.employment_type ?? '').toString().trim() || null,
+          (data.reportingTo ?? data.reporting_to ?? '').toString().trim() || null,
+          (data.expertise ?? '').toString().trim() || null,
+          this.toStringArray(data.skills),
+          this.toNullableNumber(data.basicSalary ?? data.basic_salary),
+          this.toNullableNumber(data.allowances),
+          (data.bankName ?? data.bank_name ?? '').toString().trim() || null,
+          (data.accountNumber ?? data.account_number ?? '').toString().trim() || null,
+          this.toStringArray(data.benefits),
+          (data.insurance ?? '').toString().trim() || null,
+          (data.emergencyContact ?? data.emergency_contact ?? '').toString().trim() || null,
+          JSON.stringify(Array.isArray(data.documents) ? data.documents : []),
+          JSON.stringify(Array.isArray(data.history) ? data.history : []),
+        ],
       );
       if (data.assignedProjectIds !== undefined) {
         await this.syncAssignedProjects(client, created.rows[0].id, data.assignedProjectIds, creator);
@@ -400,6 +528,70 @@ export class UsersService {
     if (data.avatarUrl !== undefined || data.avatar_url !== undefined) {
       fields.push(`avatar_url = $${idx++}`);
       values.push(data.avatarUrl ?? data.avatar_url);
+    }
+    if (data.dateOfBirth !== undefined || data.date_of_birth !== undefined) {
+      fields.push(`date_of_birth = $${idx++}`);
+      values.push(this.toNullableDate(data.dateOfBirth ?? data.date_of_birth));
+    }
+    if (data.address !== undefined) {
+      fields.push(`address = $${idx++}`);
+      values.push(String(data.address || '').trim() || null);
+    }
+    if (data.joiningDate !== undefined || data.joining_date !== undefined) {
+      fields.push(`joining_date = $${idx++}`);
+      values.push(this.toNullableDate(data.joiningDate ?? data.joining_date));
+    }
+    if (data.employmentType !== undefined || data.employment_type !== undefined) {
+      fields.push(`employment_type = $${idx++}`);
+      values.push(String(data.employmentType ?? data.employment_type ?? '').trim() || null);
+    }
+    if (data.reportingTo !== undefined || data.reporting_to !== undefined) {
+      fields.push(`reporting_to = $${idx++}`);
+      values.push(String(data.reportingTo ?? data.reporting_to ?? '').trim() || null);
+    }
+    if (data.expertise !== undefined) {
+      fields.push(`expertise = $${idx++}`);
+      values.push(String(data.expertise || '').trim() || null);
+    }
+    if (data.skills !== undefined) {
+      fields.push(`skills = $${idx++}`);
+      values.push(this.toStringArray(data.skills));
+    }
+    if (data.basicSalary !== undefined || data.basic_salary !== undefined) {
+      fields.push(`basic_salary = $${idx++}`);
+      values.push(this.toNullableNumber(data.basicSalary ?? data.basic_salary));
+    }
+    if (data.allowances !== undefined) {
+      fields.push(`allowances = $${idx++}`);
+      values.push(this.toNullableNumber(data.allowances));
+    }
+    if (data.bankName !== undefined || data.bank_name !== undefined) {
+      fields.push(`bank_name = $${idx++}`);
+      values.push(String(data.bankName ?? data.bank_name ?? '').trim() || null);
+    }
+    if (data.accountNumber !== undefined || data.account_number !== undefined) {
+      fields.push(`account_number = $${idx++}`);
+      values.push(String(data.accountNumber ?? data.account_number ?? '').trim() || null);
+    }
+    if (data.benefits !== undefined) {
+      fields.push(`benefits = $${idx++}`);
+      values.push(this.toStringArray(data.benefits));
+    }
+    if (data.insurance !== undefined) {
+      fields.push(`insurance = $${idx++}`);
+      values.push(String(data.insurance || '').trim() || null);
+    }
+    if (data.emergencyContact !== undefined || data.emergency_contact !== undefined) {
+      fields.push(`emergency_contact = $${idx++}`);
+      values.push(String(data.emergencyContact ?? data.emergency_contact ?? '').trim() || null);
+    }
+    if (data.documents !== undefined) {
+      fields.push(`documents = $${idx++}::jsonb`);
+      values.push(JSON.stringify(Array.isArray(data.documents) ? data.documents : []));
+    }
+    if (data.history !== undefined) {
+      fields.push(`history = $${idx++}::jsonb`);
+      values.push(JSON.stringify(Array.isArray(data.history) ? data.history : []));
     }
 
     if (!fields.length && data.assignedProjectIds === undefined) return this.findOne(targetId);

@@ -62,6 +62,15 @@ export class ProjectsService {
       clientId: p.client_id,
       clientType: p.client_type,
       assignmentType: p.assignment_type,
+      serviceCategory: p.service_category || null,
+      sourceOfWork: p.source_of_work || null,
+      contractDate: p.contract_date
+        ? (p.contract_date instanceof Date ? p.contract_date.toISOString().slice(0, 10) : String(p.contract_date).slice(0, 10))
+        : null,
+      projectLeaderId: p.project_leader_id || null,
+      projectLeaderName: p.project_leader_name || null,
+      clientContact: p.client_contact || null,
+      paymentTerms: p.payment_terms || null,
       grossProjectValue: Number(p.gross_project_value),
       taxStatus: p.tax_status,
       taxRate: Number(p.tax_rate),
@@ -82,7 +91,7 @@ export class ProjectsService {
       closingSummary: p.closing_summary,
       createdById: p.created_by,
       teamMemberIds: memberIds,
-      members: detailedMembers && detailedMembers.length > 0 ? detailedMembers : undefined,
+      members: Array.isArray(detailedMembers) ? detailedMembers : [],
       imageUrl: p.image_url || null,
       siteLatitude: p.site_latitude == null ? null : Number(p.site_latitude),
       siteLongitude: p.site_longitude == null ? null : Number(p.site_longitude),
@@ -112,6 +121,7 @@ export class ProjectsService {
     
     let queryText = `
       SELECT p.*,
+        pl.full_name AS project_leader_name,
         COALESCE(
           (SELECT json_agg(json_build_object(
             'id', pr.id, 'project_id', pr.project_id, 'amount', pr.amount,
@@ -131,10 +141,16 @@ export class ProjectsService {
         COALESCE(
           (SELECT json_agg(json_build_object(
             'userId', pm.user_id,
+            'employeeCode', u.employee_code,
             'fullName', u.full_name,
             'email', u.email,
+            'department', u.department,
+            'designation', u.designation,
             'avatarUrl', u.avatar_url,
             'roleInProject', pm.role_in_project,
+            'responsibilities', pm.responsibilities,
+            'workingDays', COALESCE(pm.working_days, 0),
+            'dailyRate', COALESCE(pm.daily_rate, 0)::float,
             'assignedAt', pm.assigned_at,
             'permissions', json_build_object(
               'canViewBudget', pm.can_view_budget,
@@ -155,6 +171,7 @@ export class ProjectsService {
           '[]'::json
         ) AS detailed_members
       FROM projects p
+      LEFT JOIN users pl ON pl.id = p.project_leader_id
     `;
 
     const params: any[] = [];
@@ -172,6 +189,7 @@ export class ProjectsService {
   async findOne(id: string, user?: any) {
     const res = await this.db.query(
       `SELECT p.*,
+        pl.full_name AS project_leader_name,
         COALESCE(
           (SELECT json_agg(json_build_object(
             'id', pr.id, 'project_id', pr.project_id, 'amount', pr.amount,
@@ -191,10 +209,16 @@ export class ProjectsService {
         COALESCE(
           (SELECT json_agg(json_build_object(
             'userId', pm.user_id,
+            'employeeCode', u.employee_code,
             'fullName', u.full_name,
             'email', u.email,
+            'department', u.department,
+            'designation', u.designation,
             'avatarUrl', u.avatar_url,
             'roleInProject', pm.role_in_project,
+            'responsibilities', pm.responsibilities,
+            'workingDays', COALESCE(pm.working_days, 0),
+            'dailyRate', COALESCE(pm.daily_rate, 0)::float,
             'assignedAt', pm.assigned_at,
             'permissions', json_build_object(
               'canViewBudget', pm.can_view_budget,
@@ -215,6 +239,7 @@ export class ProjectsService {
           '[]'::json
         ) AS detailed_members
       FROM projects p
+      LEFT JOIN users pl ON pl.id = p.project_leader_id
       WHERE p.id::text = $1 OR p.project_code = $1 OR LOWER(p.name) = LOWER($1)`,
       [id],
     );
@@ -616,6 +641,32 @@ export class ProjectsService {
       fields.push(`image_url = $${idx++}`);
       values.push(data.imageUrl ?? data.image_url);
     }
+    if (data.serviceCategory !== undefined || data.service_category !== undefined) {
+      fields.push(`service_category = $${idx++}`);
+      values.push(String(data.serviceCategory ?? data.service_category ?? '').trim() || null);
+    }
+    if (data.sourceOfWork !== undefined || data.source_of_work !== undefined) {
+      fields.push(`source_of_work = $${idx++}`);
+      values.push(String(data.sourceOfWork ?? data.source_of_work ?? '').trim() || null);
+    }
+    if (data.contractDate !== undefined || data.contract_date !== undefined) {
+      fields.push(`contract_date = $${idx++}`);
+      const cd = data.contractDate ?? data.contract_date;
+      values.push(cd ? String(cd).slice(0, 10) : null);
+    }
+    if (data.projectLeaderId !== undefined || data.project_leader_id !== undefined) {
+      fields.push(`project_leader_id = $${idx++}`);
+      const lid = data.projectLeaderId ?? data.project_leader_id;
+      values.push(lid && /^[0-9a-f-]{36}$/i.test(String(lid)) ? String(lid) : null);
+    }
+    if (data.clientContact !== undefined || data.client_contact !== undefined) {
+      fields.push(`client_contact = $${idx++}`);
+      values.push(String(data.clientContact ?? data.client_contact ?? '').trim() || null);
+    }
+    if (data.paymentTerms !== undefined || data.payment_terms !== undefined) {
+      fields.push(`payment_terms = $${idx++}`);
+      values.push(String(data.paymentTerms ?? data.payment_terms ?? '').trim() || null);
+    }
 
     if (data.teamMemberIds !== undefined || data.team_member_ids !== undefined) {
       const rawMembers: string[] = data.teamMemberIds || data.team_member_ids || [];
@@ -971,20 +1022,31 @@ export class ProjectsService {
       }
     }
 
+    const responsibilities = typeof dto?.responsibilities === 'string' ? dto.responsibilities.trim().slice(0, 500) || null : null;
+    const workingDays = Number.isFinite(Number(dto?.workingDays ?? dto?.working_days))
+      ? Math.max(0, Math.round(Number(dto?.workingDays ?? dto?.working_days)))
+      : null;
+    const dailyRate = Number.isFinite(Number(dto?.dailyRate ?? dto?.daily_rate))
+      ? Math.max(0, Math.round(Number(dto?.dailyRate ?? dto?.daily_rate) * 100) / 100)
+      : null;
+
     await this.db.query(`
       INSERT INTO project_members (
-        project_id, user_id, role_in_project,
+        project_id, user_id, role_in_project, responsibilities, working_days, daily_rate,
         can_view_budget, can_record_revenue, can_view_expenses, can_create_expenses,
         can_approve_expenses, can_manage_tasks, can_update_progress, can_manage_team,
         can_edit_project, can_view_attendance
       ) VALUES (
-        $1, $2, $3,
-        $4, $5, $6, $7,
-        $8, $9, $10, $11,
-        $12, $13
+        $1, $2, $3, $4, COALESCE($5, 0), COALESCE($6, 0),
+        $7, $8, $9, $10,
+        $11, $12, $13, $14,
+        $15, $16
       )
       ON CONFLICT (project_id, user_id) DO UPDATE SET
         role_in_project = EXCLUDED.role_in_project,
+        responsibilities = COALESCE($4, project_members.responsibilities),
+        working_days = COALESCE($5, project_members.working_days),
+        daily_rate = COALESCE($6, project_members.daily_rate),
         can_view_budget = EXCLUDED.can_view_budget,
         can_record_revenue = EXCLUDED.can_record_revenue,
         can_view_expenses = EXCLUDED.can_view_expenses,
@@ -999,6 +1061,9 @@ export class ProjectsService {
       project.id,
       targetUserId,
       roleInProject,
+      responsibilities,
+      workingDays,
+      dailyRate,
       perms.canViewBudget,
       perms.canRecordRevenue,
       perms.canViewExpenses,

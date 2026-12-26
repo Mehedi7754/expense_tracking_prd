@@ -41,6 +41,11 @@ export class UsersController {
     return this.usersService.getDepartments();
   }
 
+  @Get('departments/overview')
+  async getDepartmentOverview(@Request() req: any) {
+    return this.usersService.getDepartmentOverview(req.user);
+  }
+
   @Roles('main_admin', 'admin')
   @Post('departments')
   async createDepartment(@Body('name') name: string) {

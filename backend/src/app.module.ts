@@ -19,6 +19,8 @@ import { EmailModule } from './email/email.module';
 import { ChatModule } from './chat/chat.module';
 import { AppReleasesModule } from './app-releases/app-releases.module';
 import { AdminModule } from './admin/admin.module';
+import { HrWorkflowsModule } from './hr-workflows/hr-workflows.module';
+import { ErpOperationsModule } from './erp-operations/erp-operations.module';
 
 @Module({
   imports: [
@@ -45,6 +47,8 @@ import { AdminModule } from './admin/admin.module';
     ChatModule,
     AppReleasesModule,
     AdminModule,
+    HrWorkflowsModule,
+    ErpOperationsModule,
   ],
 })
 export class AppModule {}
