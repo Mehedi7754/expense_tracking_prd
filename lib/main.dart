@@ -1,5 +1,6 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/config/app_env.dart';
@@ -28,14 +29,15 @@ Future<void> main() async {
 
   // CRITICAL: Initialize Firebase FIRST so the background message handler works
   // when the app is cold-started by an FCM notification (app is killed/closed).
-  try {
-    await Firebase.initializeApp();
-  } catch (_) {}
+  if (!kIsWeb) {
+    try {
+      await Firebase.initializeApp();
+    } catch (_) {}
 
-  // CRITICAL: Register the background message handler at the TOP LEVEL before runApp.
-  // FCM requires this to be called before the app starts so Android can invoke it
-  // in a separate isolate when the app is killed/closed.
-  FirebaseMessaging.onBackgroundMessage(_fcmBackgroundHandler);
+    try {
+      FirebaseMessaging.onBackgroundMessage(_fcmBackgroundHandler);
+    } catch (_) {}
+  }
 
   // Initialize OS-level push notification & FCM service (foreground + token sync)
   PushNotificationService.instance.initialize().catchError((_) {});

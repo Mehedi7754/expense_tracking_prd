@@ -1,19 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/constants/app_text_styles.dart';
-import '../../core/services/notification_router.dart';
-import '../../core/utils/date_formatter.dart';
-import '../../core/widgets/app_avatar.dart';
-import '../../core/widgets/empty_state_widget.dart';
-import '../../models/notification_model.dart';
-import '../../models/user_model.dart';
+import '../../core/network/api_client.dart';
+import '../../core/routing/route_paths.dart';
+import '../../core/services/offline_sync_service.dart';
+import '../../core/widgets/erp_ui_widgets.dart';
 import '../../models/user_role.dart';
 import '../../state/auth_provider.dart';
 import '../../state/notification_provider.dart';
-import '../../state/user_management_provider.dart';
+import '../../state/operations_erp_provider.dart';
 
 enum NotificationCategoryFilter {
   all,
@@ -25,6 +21,8 @@ enum NotificationCategoryFilter {
   attendance,
 }
 
+/// Combined Notifications, Official Announcements & Shared Calendar panel
+/// (`05-procurement-chat-notifications-reports/slide-15.jpg`, `X13`).
 class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
 
@@ -34,1155 +32,417 @@ class NotificationsScreen extends ConsumerStatefulWidget {
 }
 
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
-  NotificationCategoryFilter _selectedFilter = NotificationCategoryFilter.all;
+  int _tab = 0; // 0: Overview, 1: Notifications, 2: Announcements, 3: Calendar
+  bool _muteGroups = false;
+  bool _dnd = false;
+  bool _priorityEmergencyOnly = false;
 
-  bool _matchesFilter(
-    NotificationModel notif,
-    NotificationCategoryFilter filter,
-  ) {
-    switch (filter) {
-      case NotificationCategoryFilter.all:
-        return true;
-      case NotificationCategoryFilter.unread:
-        return !notif.isRead;
-      case NotificationCategoryFilter.expenses:
-        return notif.type == NotificationType.expenseApproved ||
-            notif.type == NotificationType.expenseRejected ||
-            notif.type == NotificationType.expenseSubmitted ||
-            notif.type == NotificationType.justificationSubmitted ||
-            notif.type == NotificationType.justificationApproved ||
-            notif.type == NotificationType.justificationRejected ||
-            notif.type == NotificationType.salaryReady ||
-            notif.type == NotificationType.payrollFinalized ||
-            notif.type == NotificationType.revenueReceived;
-      case NotificationCategoryFilter.projects:
-        return notif.type == NotificationType.projectAssigned ||
-            notif.type == NotificationType.budgetWarning ||
-            notif.type == NotificationType.budgetCritical ||
-            notif.type == NotificationType.commentAdded ||
-            notif.type == NotificationType.memberAdded;
-      case NotificationCategoryFilter.tasks:
-        return notif.type == NotificationType.taskAssigned ||
-            notif.type == NotificationType.taskStatusUpdated;
-      case NotificationCategoryFilter.leaves:
-        return notif.type == NotificationType.leaveRequest ||
-            notif.type == NotificationType.leaveDecision ||
-            notif.type == NotificationType.leaveComment;
-      case NotificationCategoryFilter.attendance:
-        return notif.type == NotificationType.attendanceReminder ||
-            notif.type == NotificationType.attendanceLate ||
-            notif.type == NotificationType.attendanceEarly ||
-            notif.type == NotificationType.absenceDeducted;
-    }
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(communicationsHubProvider.notifier).fetch();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final user = ref.watch(authProvider.select((s) => s.currentUser));
+    final role = user?.role ?? UserRole.projectMember;
+    final isEmp = role == UserRole.projectMember;
+    final canPublish = role.canPublishAnnouncements;
     final notifications = ref.watch(notificationProvider);
-    final user = ref.watch(authProvider).currentUser;
-    final allUsers = ref.watch(userManagementProvider);
-    final isDark = AppColors.isDark(context);
+    final hubState = ref.watch(communicationsHubProvider);
+    final hub = hubState.data;
+    final syncState = ref.watch(offlineSyncProvider);
 
-    // Filter notifications: Direct user notifications (with non-empty userId) are strictly for that user only.
-    // Broadcast notifications (userId is empty) are visible to Admins/Finance.
-    // Registration notifications are ADMIN-ONLY — never shown to employees/project members.
-    final userNotifs =
-        notifications.where((n) {
-          if (user == null) {
-            return true; // In unit test harness where authProvider is uninitialized
-          }
-          // Registration notifications: only mainAdmin can see these
-          if (n.type == NotificationType.userRegistration) {
-            return user.role == UserRole.mainAdmin;
-          }
-          // Expense rejection notifications: NEVER shown to admins/reviewers, strictly to the claimant only!
-          if (n.type == NotificationType.expenseRejected) {
-            return n.userId.isNotEmpty && n.userId == user.id;
-          }
-          // Direct notification with recipient: strictly for that user!
-          if (n.userId.isNotEmpty) {
-            return n.userId == user.id;
-          }
-          // System broadcast (userId empty)
-          if (user.role == UserRole.mainAdmin ||
-              user.role == UserRole.finance ||
-              user.role == UserRole.projectManager) {
-            return true;
-          }
-          return false;
-        }).toList();
+    final unreadCount = notifications.where((n) => !n.isRead).length;
 
-    // Ensure notifications are strictly sorted newest first
-    userNotifs.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-
-    final unreadCount = userNotifs.where((n) => !n.isRead).length;
-    final hasUnread = unreadCount > 0;
-
-    // Filter by selected category pill
-    final filteredNotifs =
-        userNotifs.where((n) => _matchesFilter(n, _selectedFilter)).toList();
-
-    return Scaffold(
-      backgroundColor: AppColors.getBackground(context),
-      appBar: AppBar(
-        titleSpacing: 16,
-        elevation: 0,
-        scrolledUnderElevation: 1,
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
+    return ErpModuleScaffold(
+      title:
+          isEmp
+              ? 'My Notifications & Updates'
+              : 'Notifications & Announcements',
+      subtitle: 'Single Combined Hub • Alerts, Notices & Calendar',
+      currentRoute: RoutePaths.notifications,
+      floatingActionButton:
+          canPublish
+              ? FloatingActionButton.extended(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                onPressed:
+                    () =>
+                        _tab == 3
+                            ? _openAddEventDialog(context)
+                            : _openPublishAnnouncementDialog(context),
+                icon: const Icon(Icons.campaign_outlined),
+                label: Text(_tab == 3 ? 'Add Event' : 'Publish'),
+              )
+              : null,
+      body: RefreshIndicator(
+        onRefresh: () => ref.read(communicationsHubProvider.notifier).fetch(),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
           children: [
-            const Flexible(
-              child: Text(
-                'Notifications',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (hasUnread) ...[
-              const SizedBox(width: 8),
+            if (syncState.pendingCount > 0 || syncState.failedCount > 0) ...[
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color:
-                      isDark
-                          ? AppColors.brandPrimaryDark
-                          : AppColors.brandPrimary,
+                  color: AppColors.statusPendingBg,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Text(
-                  '$unreadCount',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.sync_rounded,
+                      size: 18,
+                      color: AppColors.statusPendingText,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Offline Sync: ${syncState.pendingCount} pending, ${syncState.failedCount} failed',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed:
+                          () => ref
+                              .read(offlineSyncProvider.notifier)
+                              .syncAll(ref.read(apiClientProvider)),
+                      child: const Text('Sync Now'),
+                    ),
+                  ],
                 ),
               ),
+              const SizedBox(height: 10),
             ],
+
+            ErpKpiGrid(
+              cards: [
+                ErpKpiCard(
+                  label: 'New Notifications',
+                  value: '$unreadCount',
+                  icon: Icons.notifications_active_outlined,
+                ),
+                ErpKpiCard(
+                  label: 'Active Announcements',
+                  value: '${hub.announcements.length}',
+                  icon: Icons.campaign_outlined,
+                  accentColor: AppColors.statusInfoText,
+                  iconBgColor: AppColors.statusInfoBg,
+                ),
+                ErpKpiCard(
+                  label: 'Upcoming Events',
+                  value: '${hub.calendarEvents.length}',
+                  icon: Icons.calendar_month_outlined,
+                  accentColor: AppColors.statusApprovedText,
+                  iconBgColor: AppColors.statusApprovedBg,
+                ),
+                ErpKpiCard(
+                  label: 'Reminders',
+                  value: '${hub.reminders.length}',
+                  icon: Icons.alarm_outlined,
+                  accentColor: AppColors.statusPendingText,
+                  iconBgColor: AppColors.statusPendingBg,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
+            ErpPillTabBar(
+              tabs: const [
+                'Overview',
+                'Notifications',
+                'Announcements',
+                'Calendar',
+                'Controls',
+              ],
+              selectedIndex: _tab,
+              onChanged: (i) => setState(() => _tab = i),
+            ),
+            const SizedBox(height: 10),
+
+            if (_tab == 0 || _tab == 1) ...[
+              ErpSectionCard(
+                title: 'Notifications (${notifications.length})',
+                icon: Icons.notifications_none_rounded,
+                child:
+                    notifications.isEmpty
+                        ? const Text('No notifications yet.')
+                        : Column(
+                          children:
+                              notifications
+                                  .take(20)
+                                  .map(
+                                    (n) => ListTile(
+                                      dense: true,
+                                      contentPadding: EdgeInsets.zero,
+                                      leading: Icon(
+                                        n.isRead
+                                            ? Icons.mark_email_read_outlined
+                                            : Icons.circle,
+                                        size: n.isRead ? 18 : 10,
+                                        color:
+                                            n.isRead
+                                                ? AppColors.textMuted
+                                                : AppColors.primary,
+                                      ),
+                                      title: Text(
+                                        n.title,
+                                        style: TextStyle(
+                                          fontWeight:
+                                              n.isRead
+                                                  ? FontWeight.w500
+                                                  : FontWeight.w700,
+                                        ),
+                                      ),
+                                      subtitle: Text(n.message),
+                                      onTap:
+                                          () => ref
+                                              .read(
+                                                notificationProvider.notifier,
+                                              )
+                                              .markAsRead(n.id),
+                                    ),
+                                  )
+                                  .toList(),
+                        ),
+              ),
+              const SizedBox(height: 12),
+            ],
+
+            if (_tab == 0 || _tab == 2) ...[
+              ErpSectionCard(
+                title: 'Official Announcements (${hub.announcements.length})',
+                icon: Icons.campaign_outlined,
+                child:
+                    hub.announcements.isEmpty
+                        ? const Text(
+                          'No official announcements published yet.',
+                        )
+                        : Column(
+                          children:
+                              hub.announcements
+                                  .map(
+                                    (a) => ListTile(
+                                      dense: true,
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text(
+                                        (a['title'] ?? 'Announcement')
+                                            .toString(),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      subtitle: Text(
+                                        (a['body'] ?? '').toString(),
+                                      ),
+                                      trailing: ErpStatusChip(
+                                        label:
+                                            (a['category'] ?? 'Notice')
+                                                .toString(),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                        ),
+              ),
+              const SizedBox(height: 12),
+            ],
+
+            if (_tab == 0 || _tab == 3) ...[
+              ErpSectionCard(
+                title: 'Shared Calendar (${hub.calendarEvents.length})',
+                icon: Icons.calendar_month_outlined,
+                child:
+                    hub.calendarEvents.isEmpty
+                        ? const Text('No upcoming events scheduled.')
+                        : Column(
+                          children:
+                              hub.calendarEvents
+                                  .map(
+                                    (e) => ListTile(
+                                      dense: true,
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text(
+                                        (e['title'] ?? 'Event').toString(),
+                                      ),
+                                      subtitle: Text(
+                                        (e['start_at'] ?? '').toString(),
+                                      ),
+                                      trailing: ErpStatusChip(
+                                        label:
+                                            (e['event_type'] ?? 'Event')
+                                                .toString(),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                        ),
+              ),
+            ],
+
+            if (_tab == 4)
+              ErpSectionCard(
+                title: 'Communication Controls & Privacy',
+                subtitle: 'Minimal lock-screen payloads enabled by default.',
+                icon: Icons.tune_rounded,
+                child: Column(
+                  children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Mute Non-Urgent Groups'),
+                      value: _muteGroups,
+                      onChanged: (v) => setState(() => _muteGroups = v),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Do Not Disturb (Quiet Hours)'),
+                      value: _dnd,
+                      onChanged: (v) => setState(() => _dnd = v),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Priority Only (Allow Emergency)'),
+                      value: _priorityEmergencyOnly,
+                      onChanged:
+                          (v) => setState(() => _priorityEmergencyOnly = v),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openPublishAnnouncementDialog(BuildContext context) async {
+    final titleCtrl = TextEditingController();
+    final bodyCtrl = TextEditingController();
+    String category = 'Management Notice';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: const Text('Publish Official Announcement'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(labelText: 'Title'),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: category,
+                  decoration: const InputDecoration(labelText: 'Category'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'Management Notice',
+                      child: Text('Management Notice'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'Office Off',
+                      child: Text('Office Off'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'Public Holiday',
+                      child: Text('Public Holiday'),
+                    ),
+                    DropdownMenuItem(value: 'Meeting', child: Text('Meeting')),
+                    DropdownMenuItem(
+                      value: 'Emergency',
+                      child: Text('Emergency'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setModalState(() => category = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: bodyCtrl,
+                  maxLines: 3,
+                  decoration: const InputDecoration(labelText: 'Message'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                if (titleCtrl.text.trim().isEmpty) return;
+                await ref.read(communicationsHubProvider.notifier).mutate(
+                  (r) => r.createAnnouncement({
+                    'title': titleCtrl.text.trim(),
+                    'body': bodyCtrl.text.trim(),
+                    'category': category,
+                  }),
+                );
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+              child: const Text('Publish'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openAddEventDialog(BuildContext context) async {
+    final titleCtrl = TextEditingController();
+    final dateCtrl = TextEditingController(
+      text: DateFormat('yyyy-MM-dd').format(DateTime.now()),
+    );
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add Calendar Event'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: titleCtrl,
+              decoration: const InputDecoration(labelText: 'Event Title'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: dateCtrl,
+              decoration: const InputDecoration(labelText: 'Date (YYYY-MM-DD)'),
+            ),
           ],
         ),
         actions: [
-          if (userNotifs.isNotEmpty)
-            IconButton(
-              tooltip: 'Delete All',
-              icon: Icon(
-                Icons.delete_sweep_rounded,
-                color: isDark ? AppColors.crimsonAccent : AppColors.crimson,
-                size: 22,
-              ),
-              onPressed: () {
-                ref.read(notificationProvider.notifier).deleteAll();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('All notifications permanently deleted'),
-                    duration: Duration(seconds: 2),
-                  ),
-                );
-              },
-            ),
-          const SizedBox(width: 4),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              if (titleCtrl.text.trim().isEmpty) return;
+              await ref.read(communicationsHubProvider.notifier).mutate(
+                (r) => r.createCalendarEvent({
+                  'title': titleCtrl.text.trim(),
+                  'startAt': '${dateCtrl.text.trim()}T09:00:00+06:00',
+                  'eventType': 'Meeting',
+                }),
+              );
+              if (ctx.mounted) Navigator.of(ctx).pop();
+            },
+            child: const Text('Save'),
+          ),
         ],
-      ),
-      body:
-          userNotifs.isEmpty
-              ? const EmptyStateWidget(
-                icon: Icons.notifications_off_outlined,
-                title: 'No Notifications',
-                message:
-                    'You are all caught up! There are no alerts for your account right now.',
-              )
-              : Column(
-                children: [
-                  // Top Action & Category Filter Bar
-                  Container(
-                    color: isDark ? AppColors.darkSurface : AppColors.surface,
-                    padding: const EdgeInsets.only(top: 10, bottom: 12),
-                    child: Column(
-                      children: [
-                        // Status and Mark-All-Read Strip
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Expanded(
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 8,
-                                      height: 8,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color:
-                                            hasUnread
-                                                ? const Color(0xFF10B981)
-                                                : const Color(0xFF94A3B8),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Flexible(
-                                      child: Text(
-                                        hasUnread
-                                            ? '$unreadCount unread ${unreadCount == 1 ? "notification" : "notifications"}'
-                                            : 'All notifications caught up',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color:
-                                              isDark
-                                                  ? Colors.white70
-                                                  : const Color(0xFF64748B),
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (hasUnread)
-                                InkWell(
-                                  onTap: () {
-                                    ref
-                                        .read(notificationProvider.notifier)
-                                        .markAllAsRead();
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'All notifications marked as read',
-                                        ),
-                                        duration: Duration(seconds: 2),
-                                      ),
-                                    );
-                                  },
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.done_all_rounded,
-                                          size: 16,
-                                          color:
-                                              isDark
-                                                  ? const Color(0xFF818CF8)
-                                                  : const Color(0xFF4F46E5),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          'Mark all read',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                            color:
-                                                isDark
-                                                    ? const Color(0xFF818CF8)
-                                                    : const Color(0xFF4F46E5),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        // Filter Pills Row
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Row(
-                            children: [
-                              _buildFilterPill(
-                                label: 'All',
-                                icon: Icons.all_inbox_rounded,
-                                filter: NotificationCategoryFilter.all,
-                                count: userNotifs.length,
-                                isDark: isDark,
-                              ),
-                              const SizedBox(width: 8),
-                              _buildFilterPill(
-                                label: 'Unread',
-                                icon: Icons.mark_email_unread_rounded,
-                                filter: NotificationCategoryFilter.unread,
-                                count: unreadCount,
-                                isDark: isDark,
-                              ),
-                              const SizedBox(width: 8),
-                              _buildFilterPill(
-                                label: 'Expenses',
-                                icon: Icons.receipt_long_rounded,
-                                filter: NotificationCategoryFilter.expenses,
-                                count:
-                                    userNotifs
-                                        .where(
-                                          (n) => _matchesFilter(
-                                            n,
-                                            NotificationCategoryFilter.expenses,
-                                          ),
-                                        )
-                                        .length,
-                                isDark: isDark,
-                              ),
-                              const SizedBox(width: 8),
-                              _buildFilterPill(
-                                label: 'Projects',
-                                icon: Icons.folder_open_rounded,
-                                filter: NotificationCategoryFilter.projects,
-                                count:
-                                    userNotifs
-                                        .where(
-                                          (n) => _matchesFilter(
-                                            n,
-                                            NotificationCategoryFilter.projects,
-                                          ),
-                                        )
-                                        .length,
-                                isDark: isDark,
-                              ),
-                              const SizedBox(width: 8),
-                              _buildFilterPill(
-                                label: 'Attendance',
-                                icon: Icons.schedule_rounded,
-                                filter: NotificationCategoryFilter.attendance,
-                                count:
-                                    userNotifs
-                                        .where(
-                                          (n) => _matchesFilter(
-                                            n,
-                                            NotificationCategoryFilter
-                                                .attendance,
-                                          ),
-                                        )
-                                        .length,
-                                isDark: isDark,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // Notification List
-                  Expanded(
-                    child:
-                        filteredNotifs.isEmpty
-                            ? Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(32),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 64,
-                                      height: 64,
-                                      decoration: BoxDecoration(
-                                        color:
-                                            isDark
-                                                ? const Color(0xFF1E293B)
-                                                : const Color(0xFFF1F5F9),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(
-                                        Icons.filter_list_off_rounded,
-                                        size: 30,
-                                        color:
-                                            isDark
-                                                ? Colors.white38
-                                                : const Color(0xFF94A3B8),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 16),
-                                    Text(
-                                      'No ${_filterName(_selectedFilter)} notifications',
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                        color:
-                                            isDark
-                                                ? Colors.white
-                                                : const Color(0xFF0F172A),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      'Try selecting a different filter above to view all notifications.',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color:
-                                            isDark
-                                                ? Colors.white60
-                                                : const Color(0xFF64748B),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 18),
-                                    OutlinedButton.icon(
-                                      onPressed:
-                                          () => setState(
-                                            () =>
-                                                _selectedFilter =
-                                                    NotificationCategoryFilter
-                                                        .all,
-                                          ),
-                                      icon: const Icon(
-                                        Icons.refresh_rounded,
-                                        size: 16,
-                                      ),
-                                      label: const Text(
-                                        'Show All Notifications',
-                                      ),
-                                      style: OutlinedButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 16,
-                                          vertical: 8,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            10,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            )
-                            : RefreshIndicator(
-                              onRefresh:
-                                  () =>
-                                      ref
-                                          .read(notificationProvider.notifier)
-                                          .fetchNotifications(),
-                              child: ListView.builder(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 12,
-                                ),
-                                itemCount: filteredNotifs.length,
-                                itemBuilder: (ctx, i) {
-                                  final notif = filteredNotifs[i];
-                                  return _NotificationCard(
-                                    notif: notif,
-                                    allUsers: allUsers,
-                                    isDark: isDark,
-                                    onDelete:
-                                        () => ref
-                                            .read(notificationProvider.notifier)
-                                            .deleteNotification(notif.id),
-                                    onTap: () {
-                                      ref
-                                          .read(notificationProvider.notifier)
-                                          .markAsRead(notif.id);
-                                      context.push(
-                                        NotificationRouter.resolve({
-                                          'type': notif.type.name,
-                                          'expenseId': notif.relatedExpenseId,
-                                          'leaveId': notif.relatedLeaveId,
-                                          'projectId': notif.relatedProjectId,
-                                          'relatedTaskId': notif.relatedTaskId,
-                                          'actorId': notif.actorId,
-                                          'attendanceDate': DateFormat(
-                                            'yyyy-MM-dd',
-                                          ).format(notif.timestamp.toLocal()),
-                                          'notificationId': notif.id,
-                                        }),
-                                      );
-                                    },
-                                  );
-                                },
-                              ),
-                            ),
-                  ),
-                ],
-              ),
-    );
-  }
-
-  Widget _buildFilterPill({
-    required String label,
-    required IconData icon,
-    required NotificationCategoryFilter filter,
-    required int count,
-    required bool isDark,
-  }) {
-    final isSelected = _selectedFilter == filter;
-    final activeBg = isDark ? const Color(0xFF4338CA) : const Color(0xFF4F46E5);
-    final inactiveBg =
-        isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9);
-    final activeText = Colors.white;
-    final inactiveText =
-        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-
-    return InkWell(
-      onTap: () => setState(() => _selectedFilter = filter),
-      borderRadius: BorderRadius.circular(20),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: isSelected ? activeBg : inactiveBg,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color:
-                isSelected
-                    ? (isDark
-                        ? const Color(0xFF6366F1)
-                        : const Color(0xFF4338CA))
-                    : (isDark
-                        ? const Color(0xFF334155)
-                        : const Color(0xFFE2E8F0)),
-            width: 1,
-          ),
-          boxShadow:
-              isSelected
-                  ? [
-                    BoxShadow(
-                      color: const Color(0xFF4F46E5).withValues(alpha: 0.25),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                  : null,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: isSelected ? activeText : inactiveText),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                color: isSelected ? activeText : inactiveText,
-              ),
-            ),
-            if (count > 0) ...[
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: 1.5,
-                ),
-                decoration: BoxDecoration(
-                  color:
-                      isSelected
-                          ? Colors.white.withValues(alpha: 0.25)
-                          : (isDark
-                              ? const Color(0xFF334155)
-                              : const Color(0xFFCBD5E1)),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  '$count',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    color:
-                        isSelected
-                            ? Colors.white
-                            : (isDark
-                                ? Colors.white70
-                                : const Color(0xFF334155)),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _filterName(NotificationCategoryFilter filter) {
-    switch (filter) {
-      case NotificationCategoryFilter.all:
-        return 'all';
-      case NotificationCategoryFilter.unread:
-        return 'unread';
-      case NotificationCategoryFilter.expenses:
-        return 'expense';
-      case NotificationCategoryFilter.projects:
-        return 'project';
-      case NotificationCategoryFilter.tasks:
-        return 'tasks';
-      case NotificationCategoryFilter.leaves:
-        return 'leave';
-      case NotificationCategoryFilter.attendance:
-        return 'attendance';
-    }
-  }
-}
-
-class _CategoryStyle {
-  final String label;
-  final IconData icon;
-  final Color primaryColor;
-  final Color backgroundColor;
-
-  const _CategoryStyle({
-    required this.label,
-    required this.icon,
-    required this.primaryColor,
-    required this.backgroundColor,
-  });
-}
-
-_CategoryStyle _getCategoryStyle(NotificationType type, bool isDark) {
-  if (type == NotificationType.expenseRejected ||
-      type == NotificationType.justificationRejected) {
-    return _CategoryStyle(
-      label: 'REJECTED',
-      icon: Icons.cancel_outlined,
-      primaryColor: const Color(0xFFEF4444),
-      backgroundColor:
-          isDark
-              ? const Color(0xFF7F1D1D).withValues(alpha: 0.6)
-              : const Color(0xFFFEE2E2),
-    );
-  }
-  if (type == NotificationType.expenseApproved ||
-      type == NotificationType.expenseSubmitted ||
-      type == NotificationType.justificationSubmitted ||
-      type == NotificationType.justificationApproved ||
-      type == NotificationType.salaryReady ||
-      type == NotificationType.payrollFinalized ||
-      type == NotificationType.revenueReceived) {
-    return _CategoryStyle(
-      label: 'EXPENSE',
-      icon: Icons.receipt_long_rounded,
-      primaryColor: const Color(0xFFD97706),
-      backgroundColor:
-          isDark
-              ? const Color(0xFF451A03).withValues(alpha: 0.6)
-              : const Color(0xFFFEF3C7),
-    );
-  }
-  if (type == NotificationType.projectAssigned ||
-      type == NotificationType.taskAssigned ||
-      type == NotificationType.taskStatusUpdated ||
-      type == NotificationType.budgetWarning ||
-      type == NotificationType.budgetCritical ||
-      type == NotificationType.commentAdded ||
-      type == NotificationType.memberAdded) {
-    return _CategoryStyle(
-      label: 'PROJECT',
-      icon: Icons.folder_open_rounded,
-      primaryColor: const Color(0xFF4F46E5),
-      backgroundColor:
-          isDark
-              ? const Color(0xFF1E1B4B).withValues(alpha: 0.6)
-              : const Color(0xFFEEF2FF),
-    );
-  }
-  if (type == NotificationType.leaveRequest ||
-      type == NotificationType.leaveDecision ||
-      type == NotificationType.leaveComment) {
-    return _CategoryStyle(
-      label: 'LEAVE',
-      icon: Icons.event_available_rounded,
-      primaryColor: const Color(0xFF059669),
-      backgroundColor:
-          isDark
-              ? const Color(0xFF064E3B).withValues(alpha: 0.6)
-              : const Color(0xFFD1FAE5),
-    );
-  }
-  if (type == NotificationType.attendanceReminder ||
-      type == NotificationType.attendanceLate ||
-      type == NotificationType.attendanceEarly ||
-      type == NotificationType.absenceDeducted) {
-    return _CategoryStyle(
-      label: 'ATTENDANCE',
-      icon: Icons.schedule_rounded,
-      primaryColor: const Color(0xFF059669),
-      backgroundColor:
-          isDark
-              ? const Color(0xFF064E3B).withValues(alpha: 0.6)
-              : const Color(0xFFD1FAE5),
-    );
-  }
-  if (type == NotificationType.userRegistration) {
-    return _CategoryStyle(
-      label: 'REGISTRATION',
-      icon: Icons.person_add_alt_1_rounded,
-      primaryColor: const Color(0xFF2563EB),
-      backgroundColor:
-          isDark
-              ? const Color(0xFF1E3A8A).withValues(alpha: 0.6)
-              : const Color(0xFFDBEAFE),
-    );
-  }
-  return _CategoryStyle(
-    label: 'SYSTEM',
-    icon: Icons.notifications_active_rounded,
-    primaryColor: const Color(0xFF7C3AED),
-    backgroundColor:
-        isDark
-            ? const Color(0xFF2E1065).withValues(alpha: 0.6)
-            : const Color(0xFFF3E8FF),
-  );
-}
-
-class _NotificationCard extends StatelessWidget {
-  final NotificationModel notif;
-  final List<UserModel> allUsers;
-  final bool isDark;
-  final VoidCallback onDelete;
-  final VoidCallback onTap;
-
-  const _NotificationCard({
-    required this.notif,
-    required this.allUsers,
-    required this.isDark,
-    required this.onDelete,
-    required this.onTap,
-  });
-
-  UserModel? _findSenderUser() {
-    // 1. If actorId is explicitly present in notification, find direct match
-    if (notif.actorId != null && notif.actorId!.isNotEmpty) {
-      final match = allUsers.where((u) => u.id == notif.actorId);
-      if (match.isNotEmpty) return match.first;
-    }
-
-    // 2. Search message and title for any team member's email or name
-    final lowerMsg = notif.message.toLowerCase();
-    final lowerTitle = notif.title.toLowerCase();
-
-    for (final u in allUsers) {
-      if (u.email.isNotEmpty &&
-          (lowerMsg.contains(u.email.toLowerCase()) ||
-              lowerTitle.contains(u.email.toLowerCase()))) {
-        return u;
-      }
-    }
-    for (final u in allUsers) {
-      if (u.name.trim().isNotEmpty &&
-          (lowerMsg.contains(u.name.toLowerCase()) ||
-              lowerTitle.contains(u.name.toLowerCase()))) {
-        return u;
-      }
-    }
-
-    // 3. Fallback: only if it's a personal notification (or no specific actor matched)
-    if (notif.userId.isNotEmpty) {
-      final match = allUsers.where((u) => u.id == notif.userId);
-      if (match.isNotEmpty) return match.first;
-    }
-    return null;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final senderUser = _findSenderUser();
-
-    // Resolve avatar URL: prioritize explicit actorAvatarUrl, then matched senderUser avatar
-    final avatarUrl =
-        (notif.actorAvatarUrl != null && notif.actorAvatarUrl!.isNotEmpty)
-            ? notif.actorAvatarUrl
-            : senderUser?.avatarUrl;
-
-    // Resolve display name for avatar initials
-    final displayName =
-        (notif.actorName != null && notif.actorName!.trim().isNotEmpty)
-            ? notif.actorName!.trim()
-            : (senderUser != null && senderUser.name.trim().isNotEmpty
-                ? senderUser.name.trim()
-                : notif.title);
-
-    final categoryStyle = _getCategoryStyle(notif.type, isDark);
-
-    final borderColor =
-        notif.isRead
-            ? (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0))
-            : (isDark
-                ? const Color(0xFF6366F1).withValues(alpha: 0.6)
-                : const Color(0xFF818CF8).withValues(alpha: 0.5));
-
-    final cardBg =
-        notif.isRead
-            ? AppColors.getSurface(context)
-            : (isDark ? const Color(0xFF161F33) : const Color(0xFFF8FAFC));
-
-    return Dismissible(
-      key: Key('notif_${notif.id}'),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        decoration: BoxDecoration(
-          color: AppColors.crimson.withAlpha(230),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.delete_forever_rounded, color: Colors.white, size: 22),
-            SizedBox(width: 6),
-            Text(
-              'Delete',
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
-              ),
-            ),
-          ],
-        ),
-      ),
-      onDismissed: (_) => onDelete(),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        decoration: BoxDecoration(
-          color: cardBg,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: borderColor,
-            width: notif.isRead ? 1.0 : 1.5,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // AppAvatar showing the profile of the person who submitted/acted
-                  AppAvatar(
-                    imageUrl: avatarUrl,
-                    name: displayName,
-                    size: 44,
-                    badge: Container(
-                      width: 18,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        color: categoryStyle.primaryColor,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color:
-                              isDark ? const Color(0xFF161F33) : Colors.white,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: Center(
-                        child: Icon(
-                          categoryStyle.icon,
-                          size: 10,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  // Content: Category Pill + Title + Message + Time
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: categoryStyle.backgroundColor,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                categoryStyle.label,
-                                style: TextStyle(
-                                  color: categoryStyle.primaryColor,
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            ),
-                            const Spacer(),
-                            Text(
-                              DateFormatter.formatRelative(notif.timestamp),
-                              style: AppTextStyles.bodySmall.copyWith(
-                                fontSize: 11,
-                                color: AppColors.getTextMuted(context),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 5),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                notif.title,
-                                style: TextStyle(
-                                  fontWeight:
-                                      notif.isRead
-                                          ? FontWeight.w600
-                                          : FontWeight.w700,
-                                  fontSize: 13.5,
-                                  color: AppColors.getTextPrimary(context),
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          notif.message,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            height: 1.35,
-                            color:
-                                notif.isRead
-                                    ? AppColors.getTextMuted(context)
-                                    : (isDark
-                                        ? const Color(0xFFCBD5E1)
-                                        : const Color(0xFF475569)),
-                          ),
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if ((notif.type == NotificationType.expenseSubmitted ||
-                                notif.type ==
-                                    NotificationType.expenseApproved ||
-                                notif.type ==
-                                    NotificationType.expenseRejected) &&
-                            (notif.expenseDate != null ||
-                                notif.submittedDate != null)) ...[
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              if (notif.expenseDate != null &&
-                                  notif.expenseDate!.isNotEmpty)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color:
-                                        isDark
-                                            ? const Color(0xFF1E293B)
-                                            : const Color(0xFFEFF6FF),
-                                    borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(
-                                      color:
-                                          isDark
-                                              ? const Color(
-                                                0xFF3B82F6,
-                                              ).withValues(alpha: 0.3)
-                                              : const Color(0xFFBFDBFE),
-                                      width: 0.8,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.calendar_today_rounded,
-                                        size: 10,
-                                        color:
-                                            isDark
-                                                ? const Color(0xFF60A5FA)
-                                                : const Color(0xFF2563EB),
-                                      ),
-                                      const SizedBox(width: 3),
-                                      Text(
-                                        'Expense Date: ${notif.expenseDate}',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w600,
-                                          color:
-                                              isDark
-                                                  ? const Color(0xFF93C5FD)
-                                                  : const Color(0xFF1D4ED8),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              if (notif.submittedDate != null &&
-                                  notif.submittedDate!.isNotEmpty)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color:
-                                        isDark
-                                            ? const Color(0xFF0F172A)
-                                            : const Color(0xFFF1F5F9),
-                                    borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(
-                                      color:
-                                          isDark
-                                              ? const Color(0xFF475569)
-                                              : const Color(0xFFCBD5E1),
-                                      width: 0.8,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.send_rounded,
-                                        size: 9.5,
-                                        color:
-                                            isDark
-                                                ? const Color(0xFF94A3B8)
-                                                : const Color(0xFF64748B),
-                                      ),
-                                      const SizedBox(width: 3),
-                                      Text(
-                                        'Submitted: ${notif.submittedDate}',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w600,
-                                          color:
-                                              isDark
-                                                  ? const Color(0xFFCBD5E1)
-                                                  : const Color(0xFF475569),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ],
-                        if (notif.type == NotificationType.expenseRejected &&
-                            notif.message.toLowerCase().contains(
-                              'reason:',
-                            )) ...[
-                          const SizedBox(height: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color:
-                                  isDark
-                                      ? const Color(
-                                        0xFF7F1D1D,
-                                      ).withValues(alpha: 0.3)
-                                      : const Color(0xFFFEF2F2),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color:
-                                    isDark
-                                        ? const Color(
-                                          0xFFDC2626,
-                                        ).withValues(alpha: 0.4)
-                                        : const Color(0xFFFECACA),
-                                width: 0.8,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.error_outline_rounded,
-                                  size: 13,
-                                  color: Color(0xFFEF4444),
-                                ),
-                                const SizedBox(width: 5),
-                                Flexible(
-                                  child: Text.rich(
-                                    TextSpan(
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: Color(0xFFDC2626),
-                                      ),
-                                      children: [
-                                        const TextSpan(
-                                          text: 'Reason: ',
-                                          style: TextStyle(fontWeight: FontWeight.w800),
-                                        ),
-                                        TextSpan(
-                                          text: notif.message
-                                              .substring(
-                                                notif.message.toLowerCase().indexOf('reason:') + 7,
-                                              )
-                                              .trim(),
-                                          style: const TextStyle(fontWeight: FontWeight.w600),
-                                        ),
-                                      ],
-                                    ),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  // Right status & dismiss button
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (!notif.isRead)
-                        Container(
-                          width: 8,
-                          height: 8,
-                          margin: const EdgeInsets.only(bottom: 6, top: 2),
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF4F46E5),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      InkWell(
-                        onTap: onDelete,
-                        borderRadius: BorderRadius.circular(12),
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: Icon(
-                            Icons.close_rounded,
-                            size: 18,
-                            color:
-                                isDark
-                                    ? Colors.white54
-                                    : const Color(0xFF94A3B8),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

@@ -21,6 +21,8 @@ class AttendanceRepository {
     String? notes,
     String? userId,
     String? workMode,
+    String? workContext,
+    String? workSummary,
     String? fieldProjectId,
     String? earlyDepartureReason,
   }) async {
@@ -66,6 +68,14 @@ class AttendanceRepository {
           'deviceInfo': deviceInfo,
         if (resolvedNotes.isNotEmpty) 'notes': resolvedNotes,
         if (workMode != null && workMode.isNotEmpty) 'work_mode': workMode,
+        if (workContext != null && workContext.isNotEmpty) ...{
+          'work_context': workContext,
+          'workContext': workContext,
+        },
+        if (workSummary != null && workSummary.trim().isNotEmpty) ...{
+          'work_summary': workSummary.trim(),
+          'workSummary': workSummary.trim(),
+        },
         if (workMode == 'field' &&
             fieldProjectId != null &&
             fieldProjectId.isNotEmpty)

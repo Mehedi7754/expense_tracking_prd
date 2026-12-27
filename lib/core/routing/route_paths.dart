@@ -76,6 +76,22 @@ class RoutePaths {
   // Storage & Document Retention
   static const String storageRetention = '/settings/storage-retention';
 
+  // Canonical ERP Routes (00-layout through 05-procurement-chat-notifications-reports)
+  static const String departments = '/departments';
+  static const String salaryAllocation = '/hr/salary-allocation';
+  static const String advances = '/hr/advances';
+  static const String timesheets = '/hr/timesheets';
+  static const String projectTracking = '/projects/tracking';
+  static const String projectProfitability = '/projects/profitability';
+  static const String equipment = '/admin/equipment';
+  static const String surveyLogs = '/admin/survey-logs';
+  static const String crm = '/admin/crm';
+  static const String officeExpenses = '/finance/expenses';
+  static const String vatTax = '/finance/vat-tax';
+  static const String banking = '/finance/banking';
+  static const String financeSummary = '/finance/summary';
+  static const String procurement = '/procurement';
+
   static String salaryDetail(String id) => '/salary/$id';
 
   static String projectDetail(String id) => '/projects/$id';

@@ -393,6 +393,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     Color dotColor;
     switch (role) {
       case UserRole.mainAdmin:
+      case UserRole.admin:
         dotColor = AppColors.primary;
         break;
       case UserRole.projectManager:
@@ -401,6 +402,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       case UserRole.projectMember:
         dotColor = AppColors.textSecondary;
         break;
+      case UserRole.financeManager:
       case UserRole.finance:
         dotColor = AppColors.emerald;
         break;

@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/routing/route_paths.dart';
 import '../../core/services/location_service.dart';
+import '../../core/utils/checkout_summary_validator.dart';
 import '../../core/widgets/location_permission_dialog.dart';
 import '../../core/widgets/notification_banner.dart';
 import '../../models/attendance_model.dart';
@@ -56,14 +57,107 @@ class _MyAttendanceScreenState extends ConsumerState<MyAttendanceScreen> {
     });
   }
 
+  Future<String?> _promptCheckoutTaskSummary() async {
+    final summaryCtrl = TextEditingController(
+      text: _workNotesController.text.trim(),
+    );
+    String? validationError;
+
+    final result = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final len = summaryCtrl.text.trim().length;
+            return AlertDialog(
+              title: const Text('Task Out Summary (Required)'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Submit 1–2 meaningful sentences summarizing your work before checking out (supports Bangla danda ।).',
+                      style: TextStyle(fontSize: 12.5),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: summaryCtrl,
+                      maxLines: 4,
+                      maxLength: CheckoutSummaryValidator.maxChars,
+                      decoration: InputDecoration(
+                        hintText:
+                            'e.g. Completed field topographic survey at Sector 4. Uploaded GPS checkpoints and observation notes.',
+                        errorText: validationError,
+                      ),
+                      onChanged: (_) {
+                        if (validationError != null) {
+                          setModalState(() => validationError = null);
+                        } else {
+                          setModalState(() {});
+                        }
+                      },
+                    ),
+                    Text(
+                      '$len / ${CheckoutSummaryValidator.maxChars} chars • GPS is checked only for approved attendance events, not for continuous tracking.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.getTextMuted(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(null),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  onPressed: () {
+                    final err = CheckoutSummaryValidator.validate(
+                      summaryCtrl.text,
+                    );
+                    if (err != null) {
+                      setModalState(() => validationError = err);
+                      return;
+                    }
+                    Navigator.of(ctx).pop(summaryCtrl.text.trim());
+                  },
+                  child: const Text('Submit & Check Out'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    return result;
+  }
+
   Future<void> _handleManualCheckIn(String session, {bool isEarlyDeparture = false, String? earlyDepartureReason}) async {
+    final isCheckoutSession =
+        session.toLowerCase().contains('evening') ||
+        session.toLowerCase().contains('out') ||
+        isEarlyDeparture;
+
+    String? workSummary;
+    if (isCheckoutSession) {
+      workSummary = await _promptCheckoutTaskSummary();
+      if (workSummary == null || !mounted) return;
+      _workNotesController.text = workSummary;
+    }
+
     final success = await ref.read(attendanceProvider.notifier).checkIn(
       explicitSession: session,
       workMode: _selectedWorkMode,
+      workContext: _selectedWorkMode,
+      workSummary: workSummary,
       fieldLocation: _selectedWorkMode == 'field' ? _fieldSiteController.text.trim() : null,
       fieldProjectId: _selectedWorkMode == 'field' ? _selectedFieldProjectId : null,
       fieldClient: _selectedWorkMode == 'field' ? _fieldClientController.text.trim() : null,
-      notes: _workNotesController.text.trim().isNotEmpty ? _workNotesController.text.trim() : null,
+      notes: workSummary ?? (_workNotesController.text.trim().isNotEmpty ? _workNotesController.text.trim() : null),
       isEarlyDeparture: isEarlyDeparture,
       earlyDepartureReason: earlyDepartureReason,
       bypassRoleCheck: true, // Allow managers & testing

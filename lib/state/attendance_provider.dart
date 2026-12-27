@@ -202,6 +202,8 @@ class AttendanceNotifier extends Notifier<AttendanceState> {
     String? explicitSession,
     String? notes,
     String workMode = 'office',
+    String? workContext,
+    String? workSummary,
     String? fieldLocation,
     String? fieldProjectId,
     String? fieldClient,
@@ -431,6 +433,8 @@ class AttendanceNotifier extends Notifier<AttendanceState> {
           notes: resolvedNotes.isNotEmpty ? resolvedNotes : null,
           userId: userId,
           workMode: workMode,
+          workContext: workContext ?? workMode,
+          workSummary: workSummary,
           fieldProjectId: workMode == 'field' ? fieldProjectId : null,
           earlyDepartureReason: earlyDepartureReason,
         );

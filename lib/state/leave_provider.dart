@@ -139,6 +139,23 @@ class LeaveNotifier extends Notifier<LeaveState> {
     }
   }
 
+  Future<bool> updateLeave(
+    String id,
+    Map<String, dynamic> payload,
+  ) async {
+    state = state.copyWith(isSubmitting: true, clearError: true);
+    try {
+      final repo = ref.read(leaveRepositoryProvider);
+      await repo.updateLeave(id, payload);
+      await fetchLeaves(force: true);
+      state = state.copyWith(isSubmitting: false);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isSubmitting: false, errorMessage: e.toString());
+      return false;
+    }
+  }
+
   Future<bool> cancelLeave(String id) async {
     try {
       final repo = ref.read(leaveRepositoryProvider);

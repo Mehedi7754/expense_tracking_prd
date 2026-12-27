@@ -30,10 +30,22 @@ class AppTheme {
         centerTitle: false,
         titleTextStyle: AppTextStyles.titleMedium.copyWith(color: AppColors.textPrimary),
         iconTheme: const IconThemeData(color: AppColors.textPrimary, size: 22),
+        surfaceTintColor: Colors.transparent,
         systemOverlayStyle: const SystemUiOverlayStyle(
           statusBarColor: Colors.transparent,
           statusBarIconBrightness: Brightness.dark,
         ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: AppColors.surface,
+        selectedColor: AppColors.activePill,
+        side: const BorderSide(color: AppColors.border, width: 1),
+        labelStyle: AppTextStyles.labelMedium.copyWith(color: AppColors.textPrimary),
+        secondaryLabelStyle: AppTextStyles.labelMedium.copyWith(
+          color: AppColors.primary,
+          fontWeight: FontWeight.w700,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
       cardTheme: CardThemeData(
         color: AppColors.surface,

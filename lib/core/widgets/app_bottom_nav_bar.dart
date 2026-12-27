@@ -140,11 +140,11 @@ class AppBottomNavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final items = _getAllItems();
 
-    // Vibrant Electric Blue & Indigo dock bar (matching reference image #1, #2, #5)
-    final dockColor = const Color(0xFF2563EB); // Vibrant Electric Royal Blue
-    final buttonBg = const Color(0xFF1D4ED8); // Deep vibrant blue floating hub
+    // Lavender / Deep Violet ERP dock bar (00-layout L2)
+    final dockColor = const Color(0xFF6D28D9);
+    final buttonBg = const Color(0xFF5B21B6);
     final activeIconColor = Colors.white;
-    final inactiveIconColor = const Color(0xFFBFDBFE); // Soft pastel blue
+    final inactiveIconColor = const Color(0xFFDDD6FE);
 
     final bottomInset = MediaQuery.paddingOf(context).bottom;
 
