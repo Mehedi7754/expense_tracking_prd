@@ -4,11 +4,6 @@ import 'package:go_router/go_router.dart';
 import '../../models/leave_model.dart';
 import '../../models/user_role.dart';
 import '../../screens/admin/add_edit_user_screen.dart';
-import '../../screens/admin/audit_log_screen.dart';
-import '../../screens/admin/category_management_screen.dart';
-import '../../screens/admin/client_analysis_screen.dart';
-import '../../screens/admin/company_setup_screen.dart';
-import '../../screens/admin/cost_estimator_screen.dart';
 import '../../screens/admin/crm_clients_screen.dart';
 import '../../screens/admin/equipment_lifecycle_screen.dart';
 import '../../screens/admin/survey_logs_screen.dart';
@@ -26,14 +21,11 @@ import '../../screens/auth/reset_password_screen.dart';
 import '../../screens/expenses/edit_expense_screen.dart';
 import '../../screens/expenses/expense_detail_screen.dart';
 import '../../screens/expenses/my_expenses_screen.dart';
-import '../../screens/expenses/receipt_compliance_screen.dart';
 import '../../screens/expenses/submit_expense_screen.dart';
 import '../../screens/finance/banking_screen.dart';
 import '../../screens/finance/financial_summary_screen.dart';
 import '../../screens/finance/office_expenses_screen.dart';
 import '../../screens/finance/vat_tax_screen.dart';
-import '../../screens/home/monthly_earnings_detail_screen.dart';
-import '../../screens/home/portfolio_value_detail_screen.dart';
 import '../../screens/hr/departments_screen.dart';
 import '../../screens/hr/employee_advances_screen.dart';
 import '../../screens/hr/salary_allocation_screen.dart';
@@ -53,7 +45,6 @@ import '../../screens/projects/project_profitability_screen.dart';
 import '../../screens/projects/project_team_screen.dart';
 import '../../screens/projects/project_tracking_screen.dart';
 import '../../screens/projects/projects_list_screen.dart';
-import '../../screens/reports/company_dashboard_screen.dart';
 import '../../screens/reports/reports_screen.dart';
 import '../../screens/salary/salary_dashboard_screen.dart';
 import '../../screens/salary/salary_detail_screen.dart';
@@ -71,6 +62,7 @@ import '../../screens/tasks/task_detail_screen.dart';
 import '../../screens/tasks/tasks_screen.dart';
 import '../../state/auth_provider.dart';
 import '../widgets/home_location_setup_modal.dart';
+import 'erp_route_guards.dart';
 import 'route_paths.dart';
 
 class RouterNotifier extends ChangeNotifier {
@@ -82,95 +74,11 @@ class RouterNotifier extends ChangeNotifier {
 
   String? redirect(BuildContext context, GoRouterState state) {
     final authState = _ref.read(authProvider);
-    final loc = state.matchedLocation;
-    final isAuthenticated = authState.isAuthenticated;
-    final currentUser = authState.currentUser;
-    final role = currentUser?.role ?? UserRole.projectMember;
-
-    // Public auth routes
-    final isAuthRoute =
-        loc == RoutePaths.splash ||
-        loc == RoutePaths.login ||
-        loc == RoutePaths.register ||
-        loc == RoutePaths.forgotPassword ||
-        loc == RoutePaths.resetPassword;
-
-    if (!isAuthenticated && !isAuthRoute) {
-      return RoutePaths.login;
-    }
-
-    if (isAuthenticated &&
-        (loc == RoutePaths.login || loc == RoutePaths.register)) {
-      return RoutePaths.home;
-    }
-
-    // Role-Based Guards
-    if (isAuthenticated) {
-      if (loc == RoutePaths.leaveSettings && !role.isAdmin) {
-        return RoutePaths.leaves;
-      }
-
-      // CRM is strictly Admin-only (00-layout L5)
-      if (loc == RoutePaths.crm && !role.canAccessCrm) {
-        return RoutePaths.home;
-      }
-
-      // VAT & Tax is strictly Admin / Finance Manager only (00-layout L6, F16)
-      if (loc == RoutePaths.vatTax && !role.canAccessVatTax) {
-        return RoutePaths.home;
-      }
-
-      // Project Expenditure & Profitability is Admin / Finance Manager only
-      if (loc == RoutePaths.projectProfitability &&
-          !role.canAccessProfitability) {
-        return RoutePaths.home;
-      }
-
-      // Office Expenses is non-Employee only (Employees use My Expenses)
-      if (loc == RoutePaths.officeExpenses && role == UserRole.projectMember) {
-        return RoutePaths.myExpenses;
-      }
-
-      // Admin routes guard (allow employees to access My Equipment & My Survey Logs,
-      // and allow managers to access User Management)
-      final isRoleScopedUnderAdmin =
-          loc == RoutePaths.equipment || loc == RoutePaths.surveyLogs;
-      if (loc == RoutePaths.userManagement) {
-        if (!role.canManageUsers) {
-          return RoutePaths.home;
-        }
-      } else if (loc.startsWith('/admin') &&
-          !isRoleScopedUnderAdmin &&
-          !role.isAdmin) {
-        return RoutePaths.home;
-      }
-
-      // Finance / Admin company dashboard guard
-      if (loc == RoutePaths.companyDashboard && !role.isFinanceStaff) {
-        return RoutePaths.home;
-      }
-
-      // Add project guard (Manager and Admin only)
-      if (loc == RoutePaths.addProject &&
-          role != UserRole.projectManager &&
-          !role.isAdmin &&
-          !role.isFinanceStaff) {
-        return RoutePaths.home;
-      }
-
-      // Receipt Compliance guard (Auditors/Viewers restricted)
-      if (loc == RoutePaths.receiptCompliance && role == UserRole.viewer) {
-        return RoutePaths.home;
-      }
-
-      // Total Portfolio Financials guard (Employees restricted)
-      if (loc == RoutePaths.portfolioValueDetail &&
-          role == UserRole.projectMember) {
-        return RoutePaths.home;
-      }
-    }
-
-    return null;
+    return ErpRouteGuards.evaluateRedirect(
+      isAuthenticated: authState.isAuthenticated,
+      location: state.matchedLocation,
+      role: authState.currentUser?.role ?? UserRole.projectMember,
+    );
   }
 }
 
@@ -251,18 +159,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/expenses/my-expenses',
         builder: (context, state) => const MyExpensesScreen(),
-      ),
-      GoRoute(
-        path: RoutePaths.receiptCompliance,
-        builder: (context, state) => const ReceiptComplianceScreen(),
-      ),
-      GoRoute(
-        path: RoutePaths.monthlyEarningsDetail,
-        builder: (context, state) => const MonthlyEarningsDetailScreen(),
-      ),
-      GoRoute(
-        path: RoutePaths.portfolioValueDetail,
-        builder: (context, state) => const PortfolioValueDetailScreen(),
       ),
       // Bug 4 Fix: /expenses/new must be registered BEFORE /expenses/:id
       // so GoRouter doesn't treat 'new' as an expense ID.
@@ -392,16 +288,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
 
-      // PFIS Intelligence Routes
-      GoRoute(
-        path: RoutePaths.clientAnalysis,
-        builder: (context, state) => const ClientAnalysisScreen(),
-      ),
-      GoRoute(
-        path: RoutePaths.costEstimator,
-        builder: (context, state) => const CostEstimatorScreen(),
-      ),
-
       // Tasks
       GoRoute(
         path: RoutePaths.tasks,
@@ -423,21 +309,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
 
-      // Reports & Company Dashboard
+      // Reports
       GoRoute(
         path: RoutePaths.reports,
         builder: (context, state) => const ReportsScreen(),
       ),
-      GoRoute(
-        path: RoutePaths.companyDashboard,
-        builder: (context, state) => const CompanyDashboardScreen(),
-      ),
 
       // Administration
-      GoRoute(
-        path: RoutePaths.companySetup,
-        builder: (context, state) => const CompanySetupScreen(),
-      ),
       GoRoute(
         path: RoutePaths.userManagement,
         builder: (context, state) {
@@ -455,14 +333,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           final id = state.pathParameters['id'] ?? '';
           return AddEditUserScreen(userId: id);
         },
-      ),
-      GoRoute(
-        path: RoutePaths.categoryManagement,
-        builder: (context, state) => const CategoryManagementScreen(),
-      ),
-      GoRoute(
-        path: RoutePaths.auditLog,
-        builder: (context, state) => const AuditLogScreen(),
       ),
 
       // Notifications

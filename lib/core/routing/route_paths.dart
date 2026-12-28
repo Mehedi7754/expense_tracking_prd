@@ -14,19 +14,11 @@ class RoutePaths {
   static const String approvalsQueue = '/approvals';
   static const String projects = '/projects';
   static const String projectsList = '/projects';
-  static const String companySetup = '/admin/company';
   static const String reports = '/reports';
   static const String notifications = '/notifications';
   static const String profile = '/profile';
   static const String chatList = '/chat';
   static const String chatThreadPattern = '/chat/:id';
-
-  // PFIS Specialized Routes
-  static const String receiptCompliance = '/receipt-compliance';
-  static const String monthlyEarningsDetail = '/earnings-detail';
-  static const String portfolioValueDetail = '/portfolio-value-detail';
-  static const String clientAnalysis = '/admin/client-analysis';
-  static const String costEstimator = '/admin/cost-estimator';
 
   // Deep Link Sub-routes
   static const String expenseDetailPattern = '/expenses/:id';
@@ -40,12 +32,9 @@ class RoutePaths {
   static const String taskDetail = '/tasks/:id';
   static const String tasks = '/tasks';
   static const String addTask = '/tasks/new';
-  static const String companyDashboard = '/company-dashboard';
   static const String userManagement = '/admin/users';
   static const String addUser = '/admin/users/new';
   static const String editUser = '/admin/users/:id/edit';
-  static const String categoryManagement = '/admin/categories';
-  static const String auditLog = '/admin/audit-log';
   static const String notificationDetail = '/notifications/:id';
   static const String settings = '/settings';
   static const String employeeDetail = '/employees/:id';
@@ -72,9 +61,6 @@ class RoutePaths {
   static const String leaveSettings = '/leaves/settings';
   static const String leaveDetailPattern = '/leaves/:id';
   static const String applyLeave = '/leaves/apply';
-
-  // Storage & Document Retention
-  static const String storageRetention = '/settings/storage-retention';
 
   // Canonical ERP Routes (00-layout through 05-procurement-chat-notifications-reports)
   static const String departments = '/departments';
