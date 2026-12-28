@@ -59,16 +59,37 @@ class ProcurementWorkspaceModel {
             : data;
     return ProcurementWorkspaceModel(
       items: _oml(data['items']),
-      suppliers: _oml(data['suppliers']),
-      requests: _oml(data['requests']),
-      orders: _oml(data['orders']),
-      movements: _oml(data['movements']),
-      myInventory: _oml(data['my_inventory'] ?? data['myInventory']),
+      suppliers: _oml(
+        data['suppliers'] ?? data['suppliersSummary'] ?? data['suppliers_summary'],
+      ),
+      requests: _oml(
+        data['requests'] ?? data['recentRequests'] ?? data['recent_requests'],
+      ),
+      orders: _oml(
+        data['orders'] ?? data['recentOrders'] ?? data['recent_orders'],
+      ),
+      movements: _oml(
+        data['movements'] ?? data['recentMovements'] ?? data['recent_movements'],
+      ),
+      myInventory: _oml(
+        data['my_inventory'] ??
+            data['myInventory'] ??
+            data['issuedInventory'] ??
+            data['issued_inventory'],
+      ),
       myRequests: _oml(data['my_requests'] ?? data['myRequests']),
-      stockValue: _od(kpis['stock_value'] ?? kpis['stockValue']),
-      lowStockCount: _oi(kpis['low_stock_count'] ?? kpis['lowStockCount']),
+      stockValue: _od(
+        kpis['stock_value'] ?? kpis['stockValue'] ?? kpis['totalStockValue'],
+      ),
+      lowStockCount: _oi(
+        kpis['low_stock_count'] ??
+            kpis['lowStockCount'] ??
+            kpis['lowStockAlertsCount'],
+      ),
       issuedToProjectsCount: _oi(
-        kpis['issued_to_projects'] ?? kpis['issuedToProjects'],
+        kpis['issued_to_projects'] ??
+            kpis['issuedToProjects'] ??
+            kpis['issuedToProjectsQty'],
       ),
     );
   }
@@ -132,19 +153,29 @@ class ReportsHubModel {
         data['kpis'] is Map<String, dynamic>
             ? data['kpis'] as Map<String, dynamic>
             : data;
+    final schedules = _oml(data['schedules']);
+    final documents = _oml(data['documentRecords'] ?? data['documents']);
+    final rawGen = kpis['generated_reports'] ?? kpis['generatedReports'];
+    final rawSched = kpis['scheduled_reports'] ?? kpis['scheduledReports'];
+    final rawDocs = kpis['document_records'] ?? kpis['documentRecords'];
+
     return ReportsHubModel(
-      generatedReports: _oi(
-        kpis['generated_reports'] ?? kpis['generatedReports'],
-      ),
-      scheduledReports: _oi(
-        kpis['scheduled_reports'] ?? kpis['scheduledReports'],
-      ),
+      generatedReports: rawGen is num ? rawGen.toInt() : 0,
+      scheduledReports:
+          rawSched is num
+              ? rawSched.toInt()
+              : (rawSched is String && int.tryParse(rawSched) != null
+                  ? int.parse(rawSched)
+                  : schedules.length),
       exportJobs: _oi(kpis['export_jobs'] ?? kpis['exportJobs']),
-      documentRecords: _oi(
-        kpis['document_records'] ?? kpis['documentRecords'],
-      ),
-      schedules: _oml(data['schedules']),
-      documents: _oml(data['documents']),
+      documentRecords:
+          rawDocs is num
+              ? rawDocs.toInt()
+              : (rawDocs is String && int.tryParse(rawDocs) != null
+                  ? int.parse(rawDocs)
+                  : documents.length),
+      schedules: schedules,
+      documents: documents,
       previewRows: _oml(data['preview_rows'] ?? data['previewRows']),
     );
   }

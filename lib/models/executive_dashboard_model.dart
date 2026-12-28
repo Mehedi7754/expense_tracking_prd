@@ -57,7 +57,7 @@ class ExecutiveDashboardModel {
     final summaryMap =
         rawSummary is Map
             ? rawSummary.map((k, v) => MapEntry(k.toString(), v))
-            : const <String, dynamic>{};
+            : <String, dynamic>{};
 
     final rawSplit = data['attendance_split'] ?? data['attendanceSplit'];
     final splitMap = <String, int>{};
@@ -69,6 +69,64 @@ class ExecutiveDashboardModel {
     final alertsMap = <String, int>{};
     if (rawAlerts is Map) {
       rawAlerts.forEach((k, v) => alertsMap[k.toString()] = asInt(v));
+    } else {
+      final overdueRaw = data['overdueInvoices'] ?? data['overdue_invoices'];
+      alertsMap['overdueInvoices'] =
+          overdueRaw is List ? overdueRaw.length : asInt(overdueRaw);
+      final expiringRaw =
+          data['expiringContracts'] ?? data['expiring_contracts'];
+      alertsMap['expiringContracts'] =
+          expiringRaw is List ? expiringRaw.length : asInt(expiringRaw);
+      final lowStockRaw = data['lowStockAlerts'] ?? data['low_stock_alerts'];
+      alertsMap['lowStockItems'] =
+          lowStockRaw is List ? lowStockRaw.length : asInt(lowStockRaw);
+      final eqSummary = data['equipmentSummary'] ?? data['equipment_summary'];
+      if (eqSummary is List) {
+        alertsMap['equipmentMaintenanceDue'] =
+            eqSummary.whereType<Map>().where((item) {
+              final nextDue =
+                  (item['nextServiceDue'] ?? item['next_service_due'] ?? '')
+                      .toString()
+                      .trim();
+              final status = (item['status'] ?? '').toString().toLowerCase();
+              return nextDue.isNotEmpty || status == 'maintenance';
+            }).length;
+      }
+      final vatSnap = data['vatSnapshot'] ?? data['vat_snapshot'];
+      if (vatSnap is Map) {
+        final netVat = asDouble(
+          vatSnap['netVatPayable'] ?? vatSnap['net_vat_payable'],
+        );
+        alertsMap['vatDeadlines'] = netVat > 0 ? 1 : 0;
+      }
+    }
+
+    if (summaryMap.isEmpty) {
+      final pendingBreakdown =
+          data['pendingBreakdown'] ?? data['pending_breakdown'];
+      final vatSnap = data['vatSnapshot'] ?? data['vat_snapshot'];
+      if (pendingBreakdown is Map || vatSnap is Map) {
+        final totalPending = asInt(
+          kpis['pending_approvals'] ??
+              kpis['pendingApprovals'] ??
+              data['totalPendingApprovals'] ??
+              data['total_pending_approvals'],
+        );
+        final nextVat =
+            vatSnap is Map
+                ? (vatSnap['nextFilingDeadline'] ??
+                    vatSnap['next_filing_deadline'])
+                : null;
+        summaryMap['headline'] =
+            '$totalPending pending approval items across modules'
+            '${nextVat != null ? ' • Next VAT deadline: $nextVat' : ''}';
+        if (pendingBreakdown is Map) {
+          summaryMap['pendingExpenses'] = asInt(pendingBreakdown['expenses']);
+        }
+        if (nextVat != null) {
+          summaryMap['nextVatDeadline'] = nextVat.toString();
+        }
+      }
     }
 
     final rawTrend = data['revenue_expense_trend'] ?? data['revenueExpenseTrend'];
@@ -88,13 +146,19 @@ class ExecutiveDashboardModel {
       activeProjects: asInt(kpis['active_projects'] ?? kpis['activeProjects']),
       totalProjects: asInt(kpis['total_projects'] ?? kpis['totalProjects']),
       outstandingReceivables: asDouble(
-        kpis['outstanding_receivables'] ?? kpis['outstandingReceivables'],
+        kpis['outstanding_receivables'] ??
+            kpis['outstandingReceivables'] ??
+            data['totalReceivables'] ??
+            data['total_receivables'],
       ),
       monthlyExpenses: asDouble(
         kpis['monthly_expenses'] ?? kpis['monthlyExpenses'],
       ),
       pendingApprovals: asInt(
-        kpis['pending_approvals'] ?? kpis['pendingApprovals'],
+        kpis['pending_approvals'] ??
+            kpis['pendingApprovals'] ??
+            data['totalPendingApprovals'] ??
+            data['total_pending_approvals'],
       ),
       cashBankBalance: asDouble(
         kpis['cash_bank_balance'] ??

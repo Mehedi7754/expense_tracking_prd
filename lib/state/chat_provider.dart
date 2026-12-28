@@ -42,6 +42,10 @@ class ChatChannelsNotifier extends Notifier<AsyncValue<List<ChatChannelModel>>> 
   Timer? _pollTimer;
   static List<ChatChannelModel>? _cache;
 
+  static void clearStaticCache() {
+    _cache = null;
+  }
+
   @override
   AsyncValue<List<ChatChannelModel>> build() {
     ref.keepAlive();
@@ -94,6 +98,10 @@ class ChatMessageNotifier extends Notifier<AsyncValue<List<ChatMessageModel>>> {
   Timer? _threadPollTimer;
   StreamSubscription? _sseSub;
   static final Map<String, List<ChatMessageModel>> _cache = {};
+
+  static void clearStaticCache() {
+    _cache.clear();
+  }
 
   ChatMessageNotifier(this.channelId);
 

@@ -10,6 +10,41 @@ class AdminErpRepository {
   // ==================== Equipment Lifecycle ====================
   Future<List<EquipmentAssetModel>> fetchEquipment() async {
     final res = await _client.get(ApiEndpoints.equipment);
+    if (res is Map<String, dynamic>) {
+      final data =
+          res['data'] is Map<String, dynamic>
+              ? res['data'] as Map<String, dynamic>
+              : res;
+      final usageLogs = _extractList(data['usageLogs'] ?? data['usage_logs']);
+      final maintLogs = _extractList(
+        data['maintenanceRecords'] ?? data['maintenance_records'],
+      );
+      final usageByAsset = <String, List<Map<String, dynamic>>>{};
+      for (final u in usageLogs) {
+        final aid = (u['assetId'] ?? u['asset_id'] ?? '').toString();
+        if (aid.isNotEmpty) usageByAsset.putIfAbsent(aid, () => []).add(u);
+      }
+      final maintByAsset = <String, List<Map<String, dynamic>>>{};
+      for (final m in maintLogs) {
+        final aid = (m['assetId'] ?? m['asset_id'] ?? '').toString();
+        if (aid.isNotEmpty) maintByAsset.putIfAbsent(aid, () => []).add(m);
+      }
+      return _extractList(res).map((raw) {
+        final id = (raw['id'] ?? '').toString();
+        final merged = Map<String, dynamic>.from(raw);
+        if (merged['usage_logs'] == null &&
+            merged['usageLogs'] == null &&
+            usageByAsset.containsKey(id)) {
+          merged['usageLogs'] = usageByAsset[id];
+        }
+        if (merged['maintenance_logs'] == null &&
+            merged['maintenanceLogs'] == null &&
+            maintByAsset.containsKey(id)) {
+          merged['maintenanceLogs'] = maintByAsset[id];
+        }
+        return EquipmentAssetModel.fromJson(merged);
+      }).toList();
+    }
     return _extractList(res).map(EquipmentAssetModel.fromJson).toList();
   }
 
@@ -105,10 +140,19 @@ class AdminErpRepository {
           _extractList(data['items'] ?? data['requests'] ?? data['queue'])
               .map(CentralApprovalItemModel.fromJson)
               .toList();
-      final rules =
+      var rules =
           _extractList(data['rules'])
               .map(ApprovalRuleModel.fromJson)
               .toList();
+      if (rules.isEmpty) {
+        try {
+          final rulesRes = await _client.get(ApiEndpoints.approvalRulesList);
+          rules =
+              _extractList(rulesRes)
+                  .map(ApprovalRuleModel.fromJson)
+                  .toList();
+        } catch (_) {}
+      }
       return (items, rules);
     }
     if (res is List) {

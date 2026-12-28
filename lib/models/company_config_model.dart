@@ -118,14 +118,58 @@ class CompanyConfigModel {
       return const [];
     }
 
+    final code =
+        (data['currency_code'] ??
+                data['currencyCode'] ??
+                data['baseCurrency'] ??
+                data['base_currency'] ??
+                data['currency'] ??
+                'BDT')
+            .toString();
+    const symbolMap = {
+      'BDT': '৳',
+      'USD': '\$',
+      'EUR': '€',
+      'GBP': '£',
+    };
+    final symbol =
+        (data['currency_symbol'] ??
+                data['currencySymbol'] ??
+                symbolMap[code.toUpperCase()] ??
+                '৳')
+            .toString();
+    final rawBenefit = toDouble(
+      data['default_office_benefit_rate'] ?? data['defaultOfficeBenefitRate'],
+      0.30,
+    );
+    final normalizedBenefit = rawBenefit > 1.0 ? rawBenefit / 100.0 : rawBenefit;
+
+    final lockedList = [
+      ...toStringList(data['locked_periods'] ?? data['lockedPeriods']),
+    ];
+    final singleLocked =
+        (data['locked_period'] ?? data['lockedPeriod'])?.toString().trim();
+    if (singleLocked != null &&
+        singleLocked.isNotEmpty &&
+        !lockedList.contains(singleLocked)) {
+      lockedList.add(singleLocked);
+    }
+
+    final parsedVatRates = toDoubleList(
+      data['vat_rates'] ?? data['vatRates'],
+      const [0.0, 5.0, 7.5, 10.0, 15.0],
+    );
+    final stdVat = data['standardVatRate'] ?? data['standard_vat_rate'];
+    final vatRates =
+        stdVat != null && !parsedVatRates.contains(toDouble(stdVat, -1))
+            ? ([...parsedVatRates, toDouble(stdVat, 15.0)]..sort())
+            : parsedVatRates;
+
     return CompanyConfigModel(
       companyName:
           (data['company_name'] ?? data['companyName'] ?? '').toString(),
-      currencyCode:
-          (data['currency_code'] ?? data['currencyCode'] ?? data['currency'] ?? 'BDT')
-              .toString(),
-      currencySymbol:
-          (data['currency_symbol'] ?? data['currencySymbol'] ?? '৳').toString(),
+      currencyCode: code,
+      currencySymbol: symbol,
       timezone:
           (data['timezone'] ?? 'Asia/Dhaka').toString(),
       workingDaysPerMonth: toInt(
@@ -136,10 +180,7 @@ class CompanyConfigModel {
         data['daily_food_allowance'] ?? data['dailyFoodAllowance'],
         800.0,
       ),
-      defaultOfficeBenefitRate: toDouble(
-        data['default_office_benefit_rate'] ?? data['defaultOfficeBenefitRate'],
-        0.30,
-      ),
+      defaultOfficeBenefitRate: normalizedBenefit,
       receiptWarningThreshold: toDouble(
         data['receipt_warning_threshold'] ?? data['receiptWarningThreshold'],
         0.30,
@@ -152,17 +193,15 @@ class CompanyConfigModel {
         data['receipt_critical_threshold'] ?? data['receiptCriticalThreshold'],
         0.75,
       ),
-      vatRates: toDoubleList(
-        data['vat_rates'] ?? data['vatRates'],
-        const [0.0, 5.0, 7.5, 10.0, 15.0],
-      ),
+      vatRates: vatRates,
       vatFilingReminderDay: toInt(
-        data['vat_filing_reminder_day'] ?? data['vatFilingReminderDay'],
+        data['vat_filing_reminder_day'] ??
+            data['vatFilingReminderDay'] ??
+            data['vatReturnDay'] ??
+            data['vat_return_day'],
         15,
       ),
-      lockedPeriods: toStringList(
-        data['locked_periods'] ?? data['lockedPeriods'],
-      ),
+      lockedPeriods: lockedList,
       isLoadedFromServer: isLoadedFromServer,
       rawSettings: Map<String, dynamic>.from(data),
     );

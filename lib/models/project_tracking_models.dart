@@ -358,6 +358,86 @@ class ProjectProfitabilityModel {
     if (headsRaw is Map) {
       headsRaw.forEach((k, v) => heads[k.toString()] = _d(v));
     }
+    final ledger = _mapList(data['ledger'] ?? data['transactions']);
+
+    final rawProjects = data['projects'];
+    if (rawProjects is List && rawProjects.isNotEmpty) {
+      final prjs = _mapList(rawProjects);
+      double contract = 0, vars = 0, vat = 0, inv = 0, cash = 0;
+      double direct = 0, sal = 0, adv = 0, eq = 0;
+      for (final p in prjs) {
+        contract += _d(p['contract_value'] ?? p['contractValue']);
+        vars += _d(p['variations']);
+        vat += _d(
+          p['output_vat'] ??
+              p['outputVat'] ??
+              p['vatExcludedFromContract'] ??
+              p['vat_excluded_from_contract'],
+        );
+        inv += _d(p['invoiced_revenue'] ?? p['invoicedRevenue']);
+        cash += _d(p['collected_cash'] ?? p['collectedCash']);
+        direct += _d(p['direct_expenses'] ?? p['directExpenses']);
+        sal += _d(
+          p['allocated_salary_cost'] ??
+              p['allocatedSalaryCost'] ??
+              p['allocatedSalaries'] ??
+              p['allocated_salaries'],
+        );
+        adv += _d(
+          p['settled_advance_expenses'] ??
+              p['settledAdvanceExpenses'] ??
+              p['settledAdvances'] ??
+              p['settled_advances'],
+        );
+        eq += _d(
+          p['equipment_usage_cost'] ??
+              p['equipmentUsageCost'] ??
+              p['equipmentCost'] ??
+              p['equipment_cost'],
+        );
+      }
+      final single = prjs.length == 1 ? prjs.first : null;
+      return ProjectProfitabilityModel(
+        projectId:
+            single != null
+                ? (single['project_id'] ?? single['projectId'] ?? single['id'] ?? '')
+                    .toString()
+                : '',
+        projectName:
+            single != null
+                ? (single['project_name'] ??
+                        single['projectName'] ??
+                        single['name'] ??
+                        'Project')
+                    .toString()
+                : 'All Projects (${prjs.length})',
+        projectCode:
+            single != null
+                ? (single['project_code'] ?? single['projectCode'] ?? '')
+                    .toString()
+                : '',
+        contractValue: contract,
+        variations: vars,
+        outputVat: vat,
+        invoicedRevenue: inv,
+        collectedCash: cash,
+        directExpenses: direct,
+        allocatedSalaryCost: sal,
+        settledAdvanceExpenses: adv,
+        equipmentUsageCost: eq,
+        costHeads:
+            heads.isNotEmpty
+                ? heads
+                : {
+                  'Direct Expenses': direct,
+                  'Allocated Salaries': sal,
+                  'Settled Advances': adv,
+                  'Equipment Usage': eq,
+                },
+        ledger: ledger,
+      );
+    }
+
     return ProjectProfitabilityModel(
       projectId: (data['project_id'] ?? data['projectId'] ?? '').toString(),
       projectName:
@@ -367,21 +447,35 @@ class ProjectProfitabilityModel {
           (data['project_code'] ?? data['projectCode'] ?? '').toString(),
       contractValue: _d(data['contract_value'] ?? data['contractValue']),
       variations: _d(data['variations']),
-      outputVat: _d(data['output_vat'] ?? data['outputVat']),
+      outputVat: _d(
+        data['output_vat'] ??
+            data['outputVat'] ??
+            data['vatExcludedFromContract'] ??
+            data['vat_excluded_from_contract'],
+      ),
       invoicedRevenue: _d(data['invoiced_revenue'] ?? data['invoicedRevenue']),
       collectedCash: _d(data['collected_cash'] ?? data['collectedCash']),
       directExpenses: _d(data['direct_expenses'] ?? data['directExpenses']),
       allocatedSalaryCost: _d(
-        data['allocated_salary_cost'] ?? data['allocatedSalaryCost'],
+        data['allocated_salary_cost'] ??
+            data['allocatedSalaryCost'] ??
+            data['allocatedSalaries'] ??
+            data['allocated_salaries'],
       ),
       settledAdvanceExpenses: _d(
-        data['settled_advance_expenses'] ?? data['settledAdvanceExpenses'],
+        data['settled_advance_expenses'] ??
+            data['settledAdvanceExpenses'] ??
+            data['settledAdvances'] ??
+            data['settled_advances'],
       ),
       equipmentUsageCost: _d(
-        data['equipment_usage_cost'] ?? data['equipmentUsageCost'],
+        data['equipment_usage_cost'] ??
+            data['equipmentUsageCost'] ??
+            data['equipmentCost'] ??
+            data['equipment_cost'],
       ),
       costHeads: heads,
-      ledger: _mapList(data['ledger'] ?? data['transactions']),
+      ledger: ledger,
     );
   }
 }

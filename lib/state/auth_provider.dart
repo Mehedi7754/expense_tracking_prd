@@ -25,6 +25,9 @@ import 'salary_provider.dart';
 import 'task_provider.dart';
 import 'user_management_provider.dart';
 import '../core/services/fcm_service.dart';
+import '../core/services/location_service.dart';
+import '../core/services/offline_sync_service.dart';
+import '../screens/main_shell_screen.dart';
 
 const String _kSessionUserKey = 'gw_session_user_data';
 const String _kSessionTokenKey = 'gw_session_auth_token';
@@ -266,6 +269,7 @@ class AuthNotifier extends Notifier<AuthState> {
       }
 
       final authUser = user;
+      await _clearAllUserCaches();
       _invalidateAllErpProviders();
       ref.read(userManagementProvider.notifier).setUsers([authUser]);
 
@@ -348,6 +352,19 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
+  Future<void> _clearAllUserCaches() async {
+    ChatChannelsNotifier.clearStaticCache();
+    ChatMessageNotifier.clearStaticCache();
+    MainShellScreen.resetSessionFlags();
+    await Future.wait([
+      ProjectNotifier.clearPersistedCache(),
+      ExpenseNotifier.clearPersistedCache(),
+      CompanyConfigNotifier.clearPersistedCache(),
+      OfflineSyncNotifier.clearPersistedQueue(),
+      LocationService.clearOfflineCheckIns(),
+    ]);
+  }
+
   void _invalidateAllErpProviders() {
     ref.invalidate(projectProvider);
     ref.invalidate(expenseProvider);
@@ -358,6 +375,8 @@ class AuthNotifier extends Notifier<AuthState> {
     ref.invalidate(taskProvider);
     ref.invalidate(chatChannelsProvider);
     ref.invalidate(chatUnreadCountProvider);
+    ref.invalidate(chatMessagesProvider);
+    ref.invalidate(offlineSyncProvider);
     ref.invalidate(companyConfigProvider);
     ref.invalidate(executiveDashboardProvider);
     ref.invalidate(departmentProvider);
@@ -390,6 +409,7 @@ class AuthNotifier extends Notifier<AuthState> {
     await _clearSession();
     ref.read(apiClientProvider).clearAuthToken();
     ref.read(notificationProvider.notifier).clearCache();
+    await _clearAllUserCaches();
     _invalidateAllErpProviders();
     state = const AuthState(currentUser: null, isAuthenticated: false);
   }

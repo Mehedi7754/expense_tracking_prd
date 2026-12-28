@@ -255,6 +255,8 @@ class ApiEndpoints {
       resolve('${AppEnv.endpointErp}/approvals/decision');
   static String get approvalRules =>
       resolve('${AppEnv.endpointErp}/approvals/rules');
+  static String get approvalRulesList =>
+      resolve('${AppEnv.endpointErp}/approval-rules');
   static String expensePayment(String id) =>
       resolve('${AppEnv.endpointExpenses}/$id/payment');
   static String get expenseAnalytics =>

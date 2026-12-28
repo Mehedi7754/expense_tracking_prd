@@ -100,6 +100,18 @@ class OfflineSyncState {
 }
 
 class OfflineSyncNotifier extends Notifier<OfflineSyncState> {
+  static Future<void> clearPersistedQueue() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_kOfflineSyncQueueKey);
+    } catch (_) {}
+  }
+
+  Future<void> clearQueue() async {
+    await clearPersistedQueue();
+    state = const OfflineSyncState();
+  }
+
   @override
   OfflineSyncState build() {
     Future.microtask(_loadQueue);

@@ -8,6 +8,13 @@ import '../models/company_config_model.dart';
 const String _kCompanyConfigCacheKey = 'gw_company_config_json';
 
 class CompanyConfigNotifier extends Notifier<CompanyConfigModel> {
+  static Future<void> clearPersistedCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_kCompanyConfigCacheKey);
+    } catch (_) {}
+  }
+
   @override
   CompanyConfigModel build() {
     Future.microtask(_loadCachedConfig);

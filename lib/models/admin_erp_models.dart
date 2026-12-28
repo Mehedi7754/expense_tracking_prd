@@ -196,10 +196,32 @@ class SurveyLogModel {
 
   factory SurveyLogModel.fromJson(Map<String, dynamic> json) {
     final rawEq = json['equipment_names'] ?? json['equipmentNames'];
-    final eqList =
+    var eqList =
         rawEq is List
             ? rawEq.map((e) => e.toString()).where((s) => s.isNotEmpty).toList()
-            : const <String>[];
+            : <String>[];
+    if (eqList.isEmpty) {
+      final eqSummary =
+          (json['equipmentSummary'] ?? json['equipment_summary'] ?? '')
+              .toString()
+              .trim();
+      if (eqSummary.isNotEmpty && eqSummary != '—') {
+        eqList =
+            eqSummary
+                .split(',')
+                .map((s) => s.trim())
+                .where((s) => s.isNotEmpty)
+                .toList();
+      }
+    }
+
+    final rawStage = json['workflow_stage'] ?? json['workflowStage'];
+    final derivedStage =
+        rawStage != null
+            ? _ai(rawStage, 1).clamp(1, 5)
+            : ((_ad(json['progressPct'] ?? json['progress_pct'], 0) / 20.0)
+                    .ceil())
+                .clamp(1, 5);
 
     return SurveyLogModel(
       id: (json['id'] ?? '').toString(),
@@ -209,20 +231,30 @@ class SurveyLogModel {
           (json['project_name'] ?? json['projectName'] ?? '').toString(),
       leadUserId: (json['lead_user_id'] ?? json['leadUserId'] ?? '').toString(),
       leadUserName:
-          (json['lead_user_name'] ?? json['leadUserName'] ?? '').toString(),
+          (json['lead_user_name'] ??
+                  json['leadUserName'] ??
+                  json['leadName'] ??
+                  '')
+              .toString(),
       visitDate: (json['visit_date'] ?? json['visitDate'] ?? '').toString(),
       siteLocation:
-          (json['site_location'] ?? json['siteLocation'] ?? '').toString(),
+          (json['site_location'] ??
+                  json['siteLocation'] ??
+                  json['location'] ??
+                  '')
+              .toString(),
       latitude:
           json['latitude'] != null ? _ad(json['latitude']) : null,
       longitude:
           json['longitude'] != null ? _ad(json['longitude']) : null,
       objective: (json['objective'] ?? '').toString(),
-      workflowStage: _ai(
-        json['workflow_stage'] ?? json['workflowStage'],
-        1,
-      ).clamp(1, 5),
-      surveyCostBdt: _ad(json['survey_cost_bdt'] ?? json['surveyCostBdt']),
+      workflowStage: derivedStage,
+      surveyCostBdt: _ad(
+        json['survey_cost_bdt'] ??
+            json['surveyCostBdt'] ??
+            json['surveyCost'] ??
+            json['survey_cost'],
+      ),
       equipmentNames: eqList,
       evidenceFiles: _aml(json['evidence_files'] ?? json['evidenceFiles']),
       fieldNotes: (json['field_notes'] ?? json['fieldNotes'] ?? '').toString(),

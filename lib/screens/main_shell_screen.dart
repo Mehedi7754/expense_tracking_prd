@@ -30,6 +30,10 @@ import 'projects/projects_list_screen.dart';
 class MainShellScreen extends ConsumerStatefulWidget {
   const MainShellScreen({super.key});
 
+  static void resetSessionFlags() {
+    _MainShellScreenState._hasPromptedHomeLocationThisSession = false;
+  }
+
   @override
   ConsumerState<MainShellScreen> createState() => _MainShellScreenState();
 }
