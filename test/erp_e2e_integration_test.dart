@@ -11,6 +11,7 @@ import 'package:expense_tracking_prd/core/network/api_client.dart';
 import 'package:expense_tracking_prd/core/routing/app_router.dart';
 import 'package:expense_tracking_prd/core/routing/route_paths.dart';
 import 'package:expense_tracking_prd/core/services/realtime_sync_service.dart';
+import 'package:expense_tracking_prd/core/widgets/erp_navigation_drawer.dart';
 import 'package:expense_tracking_prd/core/widgets/erp_ui_widgets.dart';
 import 'package:expense_tracking_prd/models/user_model.dart';
 import 'package:expense_tracking_prd/models/user_role.dart';
@@ -113,8 +114,14 @@ UserModel _mkUser(UserRole role) => UserModel(
 
 Future<void> _pumpStable(WidgetTester tester) async {
   await tester.pump();
-  await tester.pump(const Duration(milliseconds: 200));
+  await tester.pump(const Duration(milliseconds: 500));
+  await tester.pump();
 }
+
+Finder _inDrawer(String text) => find.descendant(
+  of: find.byType(ErpNavigationDrawer),
+  matching: find.text(text),
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -178,15 +185,15 @@ void main() {
       // Open drawer via More and confirm Admin-only menus are visible
       await tester.tap(find.text('More').last);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Administration'));
-      await tester.tap(find.text('Administration'));
+      await tester.ensureVisible(_inDrawer('Administration'));
+      await tester.tap(_inDrawer('Administration'));
       await tester.pumpAndSettle();
-      expect(find.text('CRM (Clients & Billing)'), findsOneWidget);
+      expect(_inDrawer('CRM (Clients & Billing)'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Finance & Accounts'));
-      await tester.tap(find.text('Finance & Accounts'));
+      await tester.ensureVisible(_inDrawer('Finance & Accounts'));
+      await tester.tap(_inDrawer('Finance & Accounts'));
       await tester.pumpAndSettle();
-      expect(find.text('VAT & Tax'), findsOneWidget);
+      expect(_inDrawer('VAT & Tax'), findsOneWidget);
 
       // Logout routes back to LoginScreen
       auth.clearSession();
@@ -233,14 +240,14 @@ void main() {
       // Drawer shows VAT & Tax, hides CRM
       await tester.tap(find.text('More').last);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Administration'));
-      await tester.tap(find.text('Administration'));
+      await tester.ensureVisible(_inDrawer('Administration'));
+      await tester.tap(_inDrawer('Administration'));
       await tester.pumpAndSettle();
-      expect(find.text('CRM (Clients & Billing)'), findsNothing);
-      await tester.ensureVisible(find.text('Finance & Accounts'));
-      await tester.tap(find.text('Finance & Accounts'));
+      expect(_inDrawer('CRM (Clients & Billing)'), findsNothing);
+      await tester.ensureVisible(_inDrawer('Finance & Accounts'));
+      await tester.tap(_inDrawer('Finance & Accounts'));
       await tester.pumpAndSettle();
-      expect(find.text('VAT & Tax'), findsOneWidget);
+      expect(_inDrawer('VAT & Tax'), findsOneWidget);
     });
 
     testWidgets('Journey 3: Employee isolation, route guards, office->myExpenses redirect, and HR Quick Action tab', (tester) async {

@@ -406,7 +406,7 @@ void main() {
         'gw_custom_projects_cache': '[{"id":"p1"}]',
         'gw_custom_expenses_cache': '[{"id":"e1"}]',
         'gw_company_config_json': '{"companyName":"Old Corp"}',
-        'gw_erp_offline_sync_queue_v1': '[{"idempotencyKey":"k1"}]',
+        'gw_offline_sync_queue_v1': '[{"idempotencyKey":"k1"}]',
       });
       ChatChannelsNotifier.clearStaticCache();
       ChatMessageNotifier.clearStaticCache();
@@ -421,7 +421,7 @@ void main() {
       expect(prefs.getString('gw_custom_projects_cache'), isNull);
       expect(prefs.getString('gw_custom_expenses_cache'), isNull);
       expect(prefs.getString('gw_company_config_json'), isNull);
-      expect(prefs.getString('gw_erp_offline_sync_queue_v1'), isNull);
+      expect(prefs.getString('gw_offline_sync_queue_v1'), isNull);
     });
   });
 
