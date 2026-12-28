@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,11 +10,13 @@ import 'package:expense_tracking_prd/core/config/app_env.dart';
 import 'package:expense_tracking_prd/core/network/api_client.dart';
 import 'package:expense_tracking_prd/core/routing/app_router.dart';
 import 'package:expense_tracking_prd/core/routing/route_paths.dart';
+import 'package:expense_tracking_prd/core/services/realtime_sync_service.dart';
 import 'package:expense_tracking_prd/core/widgets/erp_ui_widgets.dart';
 import 'package:expense_tracking_prd/models/user_model.dart';
 import 'package:expense_tracking_prd/models/user_role.dart';
 import 'package:expense_tracking_prd/screens/auth/login_screen.dart';
 import 'package:expense_tracking_prd/screens/expenses/my_expenses_screen.dart';
+import 'package:expense_tracking_prd/screens/main_shell_screen.dart';
 import 'package:expense_tracking_prd/state/auth_provider.dart';
 
 class _ControlledAuth extends AuthNotifier {
@@ -22,6 +25,9 @@ class _ControlledAuth extends AuthNotifier {
 
   @override
   AuthState build() => _initial;
+
+  @override
+  Future<void> restoreSession() async {}
 
   void setSession(UserModel user) {
     state = AuthState(currentUser: user, isAuthenticated: true);
@@ -59,8 +65,18 @@ ApiClient _createDynamicCoolifyMockClient() {
           200,
         );
       }
+      if (path.endsWith('/erp/approvals')) {
+        return http.Response(
+          jsonEncode({'items': const [], 'rules': const []}),
+          200,
+        );
+      }
+      if (path.endsWith('/erp/approval-rules')) {
+        return http.Response(jsonEncode(const []), 200);
+      }
       if (path.endsWith('/departments/overview') ||
-          path.endsWith('/erp/departments/overview')) {
+          path.endsWith('/erp/departments/overview') ||
+          path.endsWith('/users/departments/overview')) {
         return http.Response(
           jsonEncode({
             'departments': [
@@ -70,19 +86,14 @@ ApiClient _createDynamicCoolifyMockClient() {
           200,
         );
       }
-      if (path.contains('/chat')) {
-        return http.Response(jsonEncode(const []), 200);
-      }
-      if (path.contains('/notifications')) {
-        return http.Response(jsonEncode(const []), 200);
-      }
-      if (path.contains('/projects')) {
-        return http.Response(jsonEncode(const []), 200);
-      }
-      if (path.contains('/expenses')) {
-        return http.Response(jsonEncode(const []), 200);
-      }
-      if (path.contains('/tasks')) {
+      if (path.contains('/chat') ||
+          path.contains('/notifications') ||
+          path.contains('/projects') ||
+          path.contains('/expenses') ||
+          path.contains('/tasks') ||
+          path.contains('/users') ||
+          path.contains('/categories') ||
+          path.endsWith('/departments')) {
         return http.Response(jsonEncode(const []), 200);
       }
       return http.Response(jsonEncode(const {}), 200);
@@ -100,10 +111,17 @@ UserModel _mkUser(UserRole role) => UserModel(
   homeLongitude: 90.4125,
 );
 
+Future<void> _pumpStable(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 200));
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    MainShellScreen.resetSessionFlags();
     SharedPreferences.setMockInitialValues({});
     AppEnv.initializeForTesting({
       'ENVIRONMENT': 'staging',
@@ -112,8 +130,16 @@ void main() {
     });
   });
 
+  tearDown(() {
+    RealtimeSyncService.instance.dispose();
+  });
+
   group('Geospatial Works ERP — End-to-End Integration Journeys', () {
     testWidgets('Journey 1: Unauthenticated -> /login -> Admin Executive flow -> Logout', (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
       final auth = _ControlledAuth(const AuthState());
       final container = ProviderContainer(
         overrides: [
@@ -130,16 +156,16 @@ void main() {
           child: MaterialApp.router(routerConfig: router),
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpStable(tester);
 
       // Unauthenticated protected navigation redirects to LoginScreen
       router.go(RoutePaths.home);
-      await tester.pumpAndSettle();
+      await _pumpStable(tester);
       expect(find.byType(LoginScreen), findsOneWidget);
 
       // Sign in as Super Admin
       auth.setSession(_mkUser(UserRole.mainAdmin));
-      await tester.pumpAndSettle();
+      await _pumpStable(tester);
       expect(find.text('Executive Dashboard'), findsOneWidget);
 
       // Verify canonical 4-tab global bottom bar (no global Quick Action)
@@ -152,21 +178,27 @@ void main() {
       // Open drawer via More and confirm Admin-only menus are visible
       await tester.tap(find.text('More').last);
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Administration'));
       await tester.tap(find.text('Administration'));
       await tester.pumpAndSettle();
       expect(find.text('CRM (Clients & Billing)'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('Finance & Accounts'));
       await tester.tap(find.text('Finance & Accounts'));
       await tester.pumpAndSettle();
       expect(find.text('VAT & Tax'), findsOneWidget);
 
       // Logout routes back to LoginScreen
       auth.clearSession();
-      await tester.pumpAndSettle();
+      await _pumpStable(tester);
       expect(find.byType(LoginScreen), findsOneWidget);
     });
 
     testWidgets('Journey 2: Finance Manager sees Finance Dashboard, VAT & Tax, and is blocked from CRM', (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
       final auth = _ControlledAuth(
         AuthState(
           currentUser: _mkUser(UserRole.financeManager),
@@ -189,27 +221,33 @@ void main() {
         ),
       );
       router.go(RoutePaths.home);
-      await tester.pumpAndSettle();
+      await _pumpStable(tester);
 
       expect(find.text('Finance & Accounts Dashboard'), findsOneWidget);
 
       // Direct deep-link to Admin-only CRM bounces back to /home
       router.go(RoutePaths.crm);
-      await tester.pumpAndSettle();
+      await _pumpStable(tester);
       expect(find.text('Finance & Accounts Dashboard'), findsOneWidget);
 
       // Drawer shows VAT & Tax, hides CRM
       await tester.tap(find.text('More').last);
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Administration'));
       await tester.tap(find.text('Administration'));
       await tester.pumpAndSettle();
       expect(find.text('CRM (Clients & Billing)'), findsNothing);
+      await tester.ensureVisible(find.text('Finance & Accounts'));
       await tester.tap(find.text('Finance & Accounts'));
       await tester.pumpAndSettle();
       expect(find.text('VAT & Tax'), findsOneWidget);
     });
 
     testWidgets('Journey 3: Employee isolation, route guards, office->myExpenses redirect, and HR Quick Action tab', (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
       final auth = _ControlledAuth(
         AuthState(
           currentUser: _mkUser(UserRole.mainAdmin),
@@ -232,14 +270,14 @@ void main() {
         ),
       );
       router.go(RoutePaths.home);
-      await tester.pumpAndSettle();
+      await _pumpStable(tester);
       expect(find.text('Executive Dashboard'), findsOneWidget);
 
       // Switch session Admin -> Logout -> Employee
       auth.clearSession();
-      await tester.pumpAndSettle();
+      await _pumpStable(tester);
       auth.setSession(_mkUser(UserRole.projectMember));
-      await tester.pumpAndSettle();
+      await _pumpStable(tester);
 
       expect(find.text('Executive Dashboard'), findsNothing);
       expect(find.text('Employee Dashboard'), findsOneWidget);
@@ -251,13 +289,13 @@ void main() {
         RoutePaths.projectProfitability,
       ]) {
         router.go(restricted);
-        await tester.pumpAndSettle();
+        await _pumpStable(tester);
         expect(find.text('Employee Dashboard'), findsOneWidget);
       }
 
       // Office Expenses redirects Employee to MyExpensesScreen
       router.go(RoutePaths.officeExpenses);
-      await tester.pumpAndSettle();
+      await _pumpStable(tester);
       expect(find.byType(MyExpensesScreen), findsOneWidget);
 
       // HR module bottom bar shows 5th Quick Action tab

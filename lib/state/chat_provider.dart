@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import '../core/network/api_client.dart';
+import '../core/utils/environment_utils.dart';
 import '../models/chat_models.dart';
 import '../repositories/chat_repository.dart';
 import 'auth_provider.dart';
@@ -14,9 +15,11 @@ class ChatUnreadCountNotifier extends Notifier<int> {
   @override
   int build() {
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 10), (_) => refresh());
     ref.onDispose(() => _timer?.cancel());
-    refresh();
+    if (!EnvironmentUtils.isTestEnvironment) {
+      _timer = Timer.periodic(const Duration(seconds: 10), (_) => refresh());
+      refresh();
+    }
     return 0;
   }
 
@@ -50,11 +53,14 @@ class ChatChannelsNotifier extends Notifier<AsyncValue<List<ChatChannelModel>>> 
   AsyncValue<List<ChatChannelModel>> build() {
     ref.keepAlive();
     _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 6), (_) => fetchChannels(silent: true));
     ref.onDispose(() => _pollTimer?.cancel());
 
-    // Schedule instant background sync
-    Future.microtask(() => fetchChannels(silent: true));
+    if (!EnvironmentUtils.isTestEnvironment) {
+      _pollTimer = Timer.periodic(const Duration(seconds: 6), (_) => fetchChannels(silent: true));
+
+      // Schedule instant background sync
+      Future.microtask(() => fetchChannels(silent: true));
+    }
 
     // Instant return of cached or empty list — NEVER blocks UI with loading spinner
     return AsyncValue.data(_cache ?? const []);
@@ -111,16 +117,18 @@ class ChatMessageNotifier extends Notifier<AsyncValue<List<ChatMessageModel>>> {
     _threadPollTimer?.cancel();
     _sseSub?.cancel();
 
-    _threadPollTimer = Timer.periodic(const Duration(seconds: 3), (_) => fetchMessages(silent: true));
     ref.onDispose(() {
       _threadPollTimer?.cancel();
       _sseSub?.cancel();
     });
 
-    _initRealTimeStream();
+    if (!EnvironmentUtils.isTestEnvironment) {
+      _threadPollTimer = Timer.periodic(const Duration(seconds: 3), (_) => fetchMessages(silent: true));
+      _initRealTimeStream();
 
-    // Schedule instant background sync
-    Future.microtask(() => fetchMessages(silent: true));
+      // Schedule instant background sync
+      Future.microtask(() => fetchMessages(silent: true));
+    }
 
     // Instant return of cached messages — ZERO waiting or spinner!
     return AsyncValue.data(_cache[channelId] ?? const []);

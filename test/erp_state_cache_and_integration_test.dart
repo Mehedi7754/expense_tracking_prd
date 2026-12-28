@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -35,6 +36,9 @@ class _TestAuth extends AuthNotifier {
 
   @override
   AuthState build() => AuthState(currentUser: _user, isAuthenticated: true);
+
+  @override
+  Future<void> restoreSession() async {}
 }
 
 ApiClient _mockApi(Future<http.Response> Function(http.Request req) handler) {
@@ -44,10 +48,33 @@ ApiClient _mockApi(Future<http.Response> Function(http.Request req) handler) {
   );
 }
 
+ApiClient _createFallbackMockApi() {
+  return _mockApi((req) async {
+    final p = req.url.path;
+    if (p.contains('/projects') ||
+        p.contains('/expenses') ||
+        p.contains('/tasks') ||
+        p.contains('/notifications') ||
+        p.contains('/chat') ||
+        p.contains('/users') ||
+        p.contains('/categories')) {
+      return http.Response(jsonEncode(const []), 200);
+    }
+    if (p.endsWith('/erp/approvals')) {
+      return http.Response(jsonEncode({'items': const [], 'rules': const []}), 200);
+    }
+    if (p.endsWith('/erp/approval-rules')) {
+      return http.Response(jsonEncode(const []), 200);
+    }
+    return http.Response(jsonEncode(const {}), 200);
+  });
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
+    GoogleFonts.config.allowRuntimeFetching = false;
     SharedPreferences.setMockInitialValues({});
     AppEnv.initializeForTesting({
       'ENVIRONMENT': 'staging',
@@ -129,9 +156,18 @@ void main() {
     test('AppEnv and ApiEndpoints resolve dynamically without hardcoded hosts', () {
       expect(AppEnv.apiBaseUrl, 'https://api.example.com/api/v1');
       expect(AppEnv.serverOrigin, 'https://api.example.com');
-      expect(ApiEndpoints.equipment, startsWith('/'));
-      expect(ApiEndpoints.taxCompliance, startsWith('/'));
-      expect(ApiEndpoints.reportsHub, startsWith('/'));
+      expect(
+        ApiEndpoints.equipment,
+        'https://api.example.com/api/v1/erp/equipment',
+      );
+      expect(
+        ApiEndpoints.taxCompliance,
+        'https://api.example.com/api/v1/erp/tax-compliance',
+      );
+      expect(
+        ApiEndpoints.reportsHub,
+        'https://api.example.com/api/v1/erp/reports-hub',
+      );
     });
   });
 
@@ -234,13 +270,13 @@ void main() {
               200,
             );
           }
-          if (req.url.path.endsWith('/erp/banking')) {
+          if (req.url.path.endsWith('/banking/overview')) {
             return http.Response(jsonEncode({'kpis': {'totalBankBalance': 500000}}), 200);
           }
-          if (req.url.path.endsWith('/erp/my-bank-payments')) {
+          if (req.url.path.endsWith('/banking/my-payments')) {
             return http.Response(jsonEncode({'paymentRequests': [{'id': 'pr-1'}]}), 200);
           }
-          if (req.url.path.endsWith('/erp/finance-summary')) {
+          if (req.url.path.endsWith('/finance-summary')) {
             return http.Response(jsonEncode({'period': '2026-12', 'periodLock': {'status': 'locked'}}), 200);
           }
           return http.Response('{}', 404);
@@ -264,7 +300,7 @@ void main() {
       final summary = await repo.fetchFinancialSummary(month: '2026-12');
       expect(summary.periodStatus, 'locked');
       expect(
-        uris.any((u) => u.path.endsWith('/erp/finance-summary') && u.queryParameters['period'] == '2026-12'),
+        uris.any((u) => u.path.endsWith('/finance-summary') && u.queryParameters['period'] == '2026-12'),
         isTrue,
       );
     });
@@ -274,10 +310,10 @@ void main() {
       final repo = OperationsErpRepository(
         _mockApi((req) async {
           paths.add(req.url.path);
-          if (req.url.path.endsWith('/erp/procurement/overview')) {
+          if (req.url.path.endsWith('/procurement/overview')) {
             return http.Response(jsonEncode({'kpis': {'totalStockValue': 250000}}), 200);
           }
-          if (req.url.path.endsWith('/erp/procurement/my-inventory')) {
+          if (req.url.path.endsWith('/procurement/my-inventory')) {
             return http.Response(jsonEncode({'issuedInventory': [{'id': 'inv-1'}]}), 200);
           }
           if (req.url.path.endsWith('/erp/reports-hub')) {
@@ -298,8 +334,8 @@ void main() {
       expect(empProc.myInventory.length, 1);
       expect(hub.scheduledReports, 1);
       expect(hub.documentRecords, 1);
-      expect(paths, contains(endsWith('/erp/procurement/overview')));
-      expect(paths, contains(endsWith('/erp/procurement/my-inventory')));
+      expect(paths, contains(endsWith('/procurement/overview')));
+      expect(paths, contains(endsWith('/procurement/my-inventory')));
     });
 
     test('ProjectErpRepository fetches tracking bundle and profitability with projectId query', () async {
@@ -331,20 +367,25 @@ void main() {
     test('HrWorkflowRepository & DepartmentRepository parse dynamic server lists', () async {
       final hrRepo = HrWorkflowRepository(
         _mockApi((req) async {
-          if (req.url.path.endsWith('/erp/salary-allocations')) {
+          if (req.url.path.endsWith('/hr-workflows/allocations')) {
             return http.Response(jsonEncode([{'id': 'sa-1', 'allocationPct': 50}]), 200);
           }
-          if (req.url.path.endsWith('/erp/advances')) {
+          if (req.url.path.endsWith('/hr-workflows/advances')) {
             return http.Response(jsonEncode([{'id': 'adv-1', 'amount': 20000, 'settledAmount': 5000}]), 200);
           }
-          if (req.url.path.endsWith('/erp/timesheets')) {
+          if (req.url.path.endsWith('/hr-workflows/timesheets')) {
             return http.Response(jsonEncode([{'id': 'ts-1', 'attendanceRate': 90, 'taskCompletionPct': 90, 'onTimeCompliancePct': 90}]), 200);
           }
           return http.Response('[]', 200);
         }),
       );
       final deptRepo = DepartmentRepository(
-        _mockApi((_) async => http.Response(jsonEncode({'departments': [{'id': 'd-1', 'name': 'GIS'}]}), 200)),
+        _mockApi((req) async {
+          if (req.url.path.endsWith('/users/departments/overview')) {
+            return http.Response(jsonEncode({'departments': [{'id': 'd-1', 'name': 'GIS'}]}), 200);
+          }
+          return http.Response('{}', 404);
+        }),
       );
 
       final allocs = await hrRepo.fetchAllocations(month: '2026-12');
@@ -394,6 +435,10 @@ void main() {
     );
 
     testWidgets('renders distinct Executive, Finance, and Employee dashboards', (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
       for (final entry in {
         UserRole.mainAdmin: 'Executive Dashboard',
         UserRole.financeManager: 'Finance & Accounts Dashboard',
@@ -401,16 +446,25 @@ void main() {
       }.entries) {
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [authProvider.overrideWith(() => _TestAuth(mkUser(entry.key)))],
+            key: ValueKey(entry.key),
+            overrides: [
+              authProvider.overrideWith(() => _TestAuth(mkUser(entry.key))),
+              apiClientProvider.overrideWithValue(_createFallbackMockApi()),
+            ],
             child: const MaterialApp(home: HomeDashboardScreen()),
           ),
         );
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
         expect(find.text(entry.value), findsOneWidget);
       }
     });
 
     testWidgets('ErpBottomNavBar shows 4 tabs globally and 5 tabs with Quick Action in HR', (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -440,18 +494,27 @@ void main() {
     });
 
     testWidgets('ErpNavigationDrawer hides CRM for Employee & Finance and hides VAT & Tax for Employee', (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [authProvider.overrideWith(() => _TestAuth(mkUser(UserRole.projectMember)))],
+          overrides: [
+            authProvider.overrideWith(() => _TestAuth(mkUser(UserRole.projectMember))),
+            apiClientProvider.overrideWithValue(_createFallbackMockApi()),
+          ],
           child: const MaterialApp(home: Scaffold(body: ErpNavigationDrawer())),
         ),
       );
       await tester.pump();
+      await tester.ensureVisible(find.text('Administration'));
       await tester.tap(find.text('Administration'));
       await tester.pumpAndSettle();
       expect(find.text('CRM (Clients & Billing)'), findsNothing);
       expect(find.text('My Equipment & Assets'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('Finance & Accounts'));
       await tester.tap(find.text('Finance & Accounts'));
       await tester.pumpAndSettle();
       expect(find.text('VAT & Tax'), findsNothing);
@@ -459,13 +522,21 @@ void main() {
     });
 
     testWidgets('ApprovalsQueueScreen shows Approval != Payment guardrail notice', (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [authProvider.overrideWith(() => _TestAuth(mkUser(UserRole.mainAdmin)))],
+          overrides: [
+            authProvider.overrideWith(() => _TestAuth(mkUser(UserRole.mainAdmin))),
+            apiClientProvider.overrideWithValue(_createFallbackMockApi()),
+          ],
           child: const MaterialApp(home: ApprovalsQueueScreen()),
         ),
       );
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
       expect(find.textContaining('Approval ≠ Payment'), findsWidgets);
     });
   });

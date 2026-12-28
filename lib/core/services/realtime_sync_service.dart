@@ -9,6 +9,7 @@ import '../../state/notification_provider.dart';
 import '../../state/project_provider.dart';
 import '../../state/attendance_provider.dart';
 import '../../state/chat_provider.dart';
+import '../utils/environment_utils.dart';
 
 /// Real-time background sync engine with dual event detection:
 ///
@@ -45,6 +46,7 @@ class RealtimeSyncService with WidgetsBindingObserver {
   void startSyncLoop() {
     _notificationSyncTimer?.cancel();
     _dataSyncTimer?.cancel();
+    if (EnvironmentUtils.isTestEnvironment) return;
 
     // Fast notification polling (10s)
     _notificationSyncTimer = Timer.periodic(const Duration(seconds: 10), (_) {
