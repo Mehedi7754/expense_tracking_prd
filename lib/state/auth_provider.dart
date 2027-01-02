@@ -8,13 +8,26 @@ import '../models/user_model.dart';
 import '../models/user_role.dart';
 import '../repositories/auth_repository.dart';
 import '../repositories/file_upload_repository.dart';
+import 'admin_erp_provider.dart';
 import 'attendance_provider.dart';
+import 'chat_provider.dart';
+import 'company_config_provider.dart';
+import 'department_provider.dart';
+import 'executive_dashboard_provider.dart';
 import 'expense_provider.dart';
+import 'finance_erp_provider.dart';
+import 'hr_workflow_provider.dart';
+import 'notification_provider.dart';
+import 'operations_erp_provider.dart';
+import 'project_erp_provider.dart';
 import 'project_provider.dart';
 import 'salary_provider.dart';
+import 'task_provider.dart';
 import 'user_management_provider.dart';
-import 'notification_provider.dart';
 import '../core/services/fcm_service.dart';
+import '../core/services/location_service.dart';
+import '../core/services/offline_sync_service.dart';
+import '../screens/main_shell_screen.dart';
 
 const String _kSessionUserKey = 'gw_session_user_data';
 const String _kSessionTokenKey = 'gw_session_auth_token';
@@ -256,16 +269,9 @@ class AuthNotifier extends Notifier<AuthState> {
       }
 
       final authUser = user;
-      final currentUsers = ref.read(userManagementProvider);
-      final existingIndex = currentUsers.indexWhere(
-        (u) => u.id == authUser.id || u.email == authUser.email,
-      );
-      if (existingIndex == -1) {
-        ref.read(userManagementProvider.notifier).setUsers([
-          ...currentUsers,
-          authUser,
-        ]);
-      }
+      await _clearAllUserCaches();
+      _invalidateAllErpProviders();
+      ref.read(userManagementProvider.notifier).setUsers([authUser]);
 
       await _persistSession(authUser, token);
       state = state.copyWith(
@@ -346,6 +352,53 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
+  Future<void> _clearAllUserCaches() async {
+    ChatChannelsNotifier.clearStaticCache();
+    ChatMessageNotifier.clearStaticCache();
+    MainShellScreen.resetSessionFlags();
+    await Future.wait([
+      ProjectNotifier.clearPersistedCache(),
+      ExpenseNotifier.clearPersistedCache(),
+      CompanyConfigNotifier.clearPersistedCache(),
+      OfflineSyncNotifier.clearPersistedQueue(),
+      LocationService.clearOfflineCheckIns(),
+    ]);
+  }
+
+  void _invalidateAllErpProviders() {
+    ref.invalidate(projectProvider);
+    ref.invalidate(expenseProvider);
+    ref.invalidate(attendanceProvider);
+    ref.invalidate(salaryProvider);
+    ref.invalidate(notificationProvider);
+    ref.invalidate(userManagementProvider);
+    ref.invalidate(taskProvider);
+    ref.invalidate(chatChannelsProvider);
+    ref.invalidate(chatUnreadCountProvider);
+    ref.invalidate(chatMessagesProvider);
+    ref.invalidate(offlineSyncProvider);
+    ref.invalidate(companyConfigProvider);
+    ref.invalidate(executiveDashboardProvider);
+    ref.invalidate(departmentProvider);
+    ref.invalidate(salaryAllocationProvider);
+    ref.invalidate(employeeAdvanceProvider);
+    ref.invalidate(timesheetProvider);
+    ref.invalidate(projectTrackingProvider);
+    ref.invalidate(projectProfitabilityProvider);
+    ref.invalidate(equipmentProvider);
+    ref.invalidate(surveyLogsProvider);
+    ref.invalidate(crmProvider);
+    ref.invalidate(centralApprovalsProvider);
+    ref.invalidate(officeExpenseAnalyticsProvider);
+    ref.invalidate(taxComplianceProvider);
+    ref.invalidate(bankingProvider);
+    ref.invalidate(financeSummaryProvider);
+    ref.invalidate(procurementProvider);
+    ref.invalidate(communicationsHubProvider);
+    ref.invalidate(reportsHubProvider);
+    ref.invalidate(chatMetaProvider);
+  }
+
   Future<void> logout() async {
     try {
       final repo = ref.read(authRepositoryProvider);
@@ -356,11 +409,8 @@ class AuthNotifier extends Notifier<AuthState> {
     await _clearSession();
     ref.read(apiClientProvider).clearAuthToken();
     ref.read(notificationProvider.notifier).clearCache();
-    ref.invalidate(projectProvider);
-    ref.invalidate(expenseProvider);
-    ref.invalidate(attendanceProvider);
-    ref.invalidate(salaryProvider);
-    ref.invalidate(notificationProvider);
+    await _clearAllUserCaches();
+    _invalidateAllErpProviders();
     state = const AuthState(currentUser: null, isAuthenticated: false);
   }
 

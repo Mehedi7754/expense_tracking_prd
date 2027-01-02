@@ -6,38 +6,51 @@ class AppColors {
   // Private constructor to prevent instantiation
   AppColors._();
 
-  // ==================== LIGHT THEME COLORS ====================
+  // ==================== LIGHT THEME COLORS (Lavender / Deep Violet ERP) ====================
   // Backgrounds & Surfaces
-  static const Color background = Color(0xFFF8F9FA); // Warm porcelain canvas
+  static const Color background = Color(0xFFF7F6FC); // Soft lavender canvas
   static const Color surface = Color(0xFFFFFFFF); // Pure white elevated cards
-  static const Color surfaceSubtle = Color(0xFFF3F4F6); // Soft gray for inputs/badges
+  static const Color surfaceSubtle = Color(0xFFF5F2FF); // Soft lavender row/input fill
   static const Color surfaceElevated = Color(0xFFFFFFFF);
 
   // Borders & Dividers
-  static const Color border = Color(0xFFE5E7EB); // Hairline geometric border
-  static const Color borderSubtle = Color(0xFFF1F3F5); // Extremely subtle divider
-  static const Color borderFocused = Color(0xFF0F172A); // Midnight charcoal focus ring
+  static const Color border = Color(0xFFECE8F6); // Crisp lavender-tinted border
+  static const Color borderSubtle = Color(0xFFF3F0FA); // Subtle divider
+  static const Color borderFocused = Color(0xFF6D28D9); // Deep Violet focus ring
 
   // Text & Typography
-  static const Color textPrimary = Color(0xFF111827); // Deep obsidian text
-  static const Color textSecondary = Color(0xFF4B5563); // Cool graphite secondary
-  static const Color textMuted = Color(0xFF9CA3AF); // Muted caption gray
+  static const Color textPrimary = Color(0xFF18181B); // Primary ink
+  static const Color textSecondary = Color(0xFF52525B); // Secondary ink
+  static const Color textMuted = Color(0xFF71717A); // Muted label ink
   static const Color textWhite = Color(0xFFFFFFFF);
 
-  // Brand / Slate Anchors
-  static const Color primary = Color(0xFF0F172A); // Midnight Slate (Authority)
-  static const Color primaryLight = Color(0xFF1E293B);
-  static const Color primarySubtle = Color(0xFFE2E8F0);
+  // Brand / Deep Violet Anchors
+  static const Color primary = Color(0xFF6D28D9); // Primary brand action
+  static const Color primaryLight = Color(0xFF5B21B6); // Hover / active pill
+  static const Color primarySubtle = Color(0xFFEFEAFE); // Active pill / soft badge
+  static const Color deepBrand = Color(0xFF4C1D95); // Emphasis headings
+  static const Color activePill = Color(0xFFEFEAFE);
+  static const Color selectedRow = Color(0xFFF5F2FF);
 
-  // Modern Minimal Fintech Gradients (Reference Style)
+  // Semantic ERP Status Tokens (01_MASTER_AGENT_ADMIN_WORKFLOW_GUIDE 4.1)
+  static const Color statusApprovedText = Color(0xFF15803D);
+  static const Color statusApprovedBg = Color(0xFFDCFCE7);
+  static const Color statusPendingText = Color(0xFFB45309);
+  static const Color statusPendingBg = Color(0xFFFEF3C7);
+  static const Color statusRejectedText = Color(0xFFB91C1C);
+  static const Color statusRejectedBg = Color(0xFFFEE2E2);
+  static const Color statusInfoText = Color(0xFF1D4ED8);
+  static const Color statusInfoBg = Color(0xFFDBEAFE);
+
+  // Modern Lavender / Violet Gradients
   static const LinearGradient heroGradient = LinearGradient(
-    colors: [Color(0xFF4338CA), Color(0xFF6366F1)],
+    colors: [Color(0xFF6D28D9), Color(0xFF5B21B6)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient accentFabGradient = LinearGradient(
-    colors: [Color(0xFF4F46E5), Color(0xFF7C3AED)],
+    colors: [Color(0xFF6D28D9), Color(0xFF4C1D95)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -116,8 +129,8 @@ class AppColors {
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [
-      Color(0xFF0F172A),
-      Color(0xFF1E293B),
+      Color(0xFF6D28D9),
+      Color(0xFF4C1D95),
     ],
   );
 
@@ -125,8 +138,8 @@ class AppColors {
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [
-      Color(0xFF1E293B),
-      Color(0xFF0F172A),
+      Color(0xFF4C1D95),
+      Color(0xFF1E1B4B),
     ],
   );
 
@@ -161,8 +174,8 @@ class AppColors {
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [
-      Color(0xFF4F46E5),
-      Color(0xFF6366F1),
+      Color(0xFF6D28D9),
+      Color(0xFF5B21B6),
     ],
   );
 
@@ -206,9 +219,9 @@ class AppColors {
   static Color getTextMuted(BuildContext context) =>
       isDark(context) ? darkTextMuted : textMuted;
 
-  // Consistent Brand Primary Accent (Modern Royal Indigo)
-  static const Color brandPrimary = Color(0xFF4F46E5);
-  static const Color brandPrimaryDark = Color(0xFF818CF8);
+  // Consistent Brand Primary Accent (Deep Violet / Lavender ERP)
+  static const Color brandPrimary = Color(0xFF6D28D9);
+  static const Color brandPrimaryDark = Color(0xFFA78BFA);
 
   static Color getPrimary(BuildContext context) =>
       isDark(context) ? brandPrimaryDark : brandPrimary;

@@ -5,10 +5,13 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/notification_banner.dart';
+import '../../models/leave_model.dart';
 import '../../state/leave_provider.dart';
 
 class ApplyLeaveScreen extends ConsumerStatefulWidget {
-  const ApplyLeaveScreen({super.key});
+  final LeaveRecordModel? editingLeave;
+
+  const ApplyLeaveScreen({super.key, this.editingLeave});
 
   @override
   ConsumerState<ApplyLeaveScreen> createState() => _ApplyLeaveScreenState();
@@ -20,6 +23,19 @@ class _ApplyLeaveScreenState extends ConsumerState<ApplyLeaveScreen> {
   DateTime _endDate = DateTime.now().add(const Duration(days: 1));
   String _selectedLeaveType = 'casual';
   final _reasonController = TextEditingController();
+  final _docUrlController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    final edit = widget.editingLeave;
+    if (edit != null) {
+      _startDate = DateTime.tryParse(edit.startDate) ?? _startDate;
+      _endDate = DateTime.tryParse(edit.endDate) ?? _endDate;
+      if (edit.leaveType.isNotEmpty) _selectedLeaveType = edit.leaveType;
+      _reasonController.text = edit.reason;
+    }
+  }
 
   final List<Map<String, String>> _leaveTypes = [
     {'id': 'casual', 'label': 'Casual Leave', 'desc': 'Personal time away from work'},
@@ -33,6 +49,7 @@ class _ApplyLeaveScreenState extends ConsumerState<ApplyLeaveScreen> {
   @override
   void dispose() {
     _reasonController.dispose();
+    _docUrlController.dispose();
     super.dispose();
   }
 
@@ -78,17 +95,35 @@ class _ApplyLeaveScreenState extends ConsumerState<ApplyLeaveScreen> {
     final startStr = DateFormat('yyyy-MM-dd').format(_startDate);
     final endStr = DateFormat('yyyy-MM-dd').format(_endDate);
 
-    final success = await ref.read(leaveProvider.notifier).applyLeave(
-      startDate: startStr,
-      endDate: endStr,
-      leaveType: _selectedLeaveType,
-      reason: _reasonController.text.trim(),
-    );
+    final edit = widget.editingLeave;
+    final bool success;
+    if (edit != null) {
+      success = await ref.read(leaveProvider.notifier).updateLeave(edit.id, {
+        'startDate': startStr,
+        'endDate': endStr,
+        'leaveType': _selectedLeaveType,
+        'reason': _reasonController.text.trim(),
+        if (_docUrlController.text.trim().isNotEmpty)
+          'supportingDocuments': [_docUrlController.text.trim()],
+      });
+    } else {
+      success = await ref.read(leaveProvider.notifier).applyLeave(
+        startDate: startStr,
+        endDate: endStr,
+        leaveType: _selectedLeaveType,
+        reason: _reasonController.text.trim(),
+      );
+    }
 
     if (!mounted) return;
 
     if (success) {
-      NotificationBanner.showSuccess(context, 'Leave application submitted successfully!');
+      NotificationBanner.showSuccess(
+        context,
+        edit != null
+            ? 'Pending leave request updated!'
+            : 'Leave application submitted successfully!',
+      );
       context.pop();
     } else {
       final err = ref.read(leaveProvider).errorMessage ?? 'Submission failed. Please try again.';
@@ -106,7 +141,7 @@ class _ApplyLeaveScreenState extends ConsumerState<ApplyLeaveScreen> {
       backgroundColor: isDark ? AppColors.darkBackground : const Color(0xFFF8FAFC),
       appBar: AppBar(
         title: Text(
-          'Apply for Leave',
+          widget.editingLeave != null ? 'Edit Pending Leave' : 'Apply for Leave',
           style: TextStyle(
             fontWeight: FontWeight.w800,
             fontSize: 17,
@@ -432,6 +467,41 @@ class _ApplyLeaveScreenState extends ConsumerState<ApplyLeaveScreen> {
                 },
               ),
 
+              const SizedBox(height: 16),
+
+              // Supporting Document URL (Optional)
+              Text(
+                'SUPPORTING DOCUMENT URL (OPTIONAL)',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.5,
+                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              TextFormField(
+                controller: _docUrlController,
+                keyboardType: TextInputType.url,
+                style: TextStyle(fontSize: 13, color: isDark ? Colors.white : const Color(0xFF0F172A)),
+                decoration: InputDecoration(
+                  hintText: 'https://... (medical certificate or supporting file link)',
+                  hintStyle: TextStyle(fontSize: 12, color: Colors.grey.withValues(alpha: 0.7)),
+                  prefixIcon: const Icon(Icons.attach_file_rounded, size: 18),
+                  filled: true,
+                  fillColor: isDark ? AppColors.darkSurface : Colors.white,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+                  ),
+                ),
+              ),
+
               const SizedBox(height: 24),
 
               // Submit Button
@@ -441,7 +511,7 @@ class _ApplyLeaveScreenState extends ConsumerState<ApplyLeaveScreen> {
                 child: ElevatedButton.icon(
                   onPressed: leaveState.isSubmitting ? null : _submitApplication,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2563EB),
+                    backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     elevation: 0,
@@ -454,7 +524,13 @@ class _ApplyLeaveScreenState extends ConsumerState<ApplyLeaveScreen> {
                         )
                       : const Icon(CupertinoIcons.paperplane_fill, size: 16),
                   label: Text(
-                    leaveState.isSubmitting ? 'Submitting Application...' : 'Submit Leave Application',
+                    leaveState.isSubmitting
+                        ? (widget.editingLeave != null
+                            ? 'Updating Request...'
+                            : 'Submitting Application...')
+                        : (widget.editingLeave != null
+                            ? 'Update Leave Request'
+                            : 'Submit Leave Application'),
                     style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
                   ),
                 ),

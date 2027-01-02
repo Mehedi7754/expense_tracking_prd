@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/constants/app_colors.dart';
+import '../../core/routing/route_paths.dart';
 import '../../core/widgets/app_back_button.dart';
 import '../../core/widgets/comment_thread_widget.dart';
 import '../../models/comment_model.dart';
@@ -149,6 +150,12 @@ class _LeaveDetailScreenState extends ConsumerState<LeaveDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final leave = _leave;
+    final currentUser = ref.watch(authProvider.select((s) => s.currentUser));
+    final canEditPending =
+        leave != null &&
+        leave.status.toLowerCase() == 'pending' &&
+        currentUser != null &&
+        (leave.userId == currentUser.id || currentUser.role.isAdmin);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       backgroundColor:
@@ -162,6 +169,15 @@ class _LeaveDetailScreenState extends ConsumerState<LeaveDetailScreen> {
         backgroundColor:
             isDark ? AppColors.darkBackground : const Color(0xFFF5F7FB),
         actions: [
+          if (canEditPending)
+            IconButton(
+              tooltip: 'Edit Request',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () async {
+                await context.push(RoutePaths.applyLeave, extra: leave);
+                if (mounted) _load();
+              },
+            ),
           IconButton(
             onPressed: _load,
             tooltip: 'Refresh',

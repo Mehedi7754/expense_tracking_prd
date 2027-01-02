@@ -31,15 +31,19 @@ class RoleBadge extends StatelessWidget {
         text = isDark ? AppColors.indigoAccent : AppColors.indigo;
         border = isDark ? AppColors.darkIndigoBorder : AppColors.indigoBorder;
         break;
+      case UserRole.financeManager:
       case UserRole.finance:
         bg = isDark ? AppColors.darkEmeraldLight : AppColors.emeraldLight;
         text = isDark ? AppColors.emeraldAccent : AppColors.emerald;
         border = isDark ? AppColors.darkEmeraldBorder : AppColors.emeraldBorder;
         break;
       case UserRole.mainAdmin:
+      case UserRole.admin:
         bg = isDark ? AppColors.darkPrimaryLight : AppColors.primarySubtle;
         text = isDark ? AppColors.darkPrimary : AppColors.primary;
-        border = isDark ? AppColors.darkPrimary.withAlpha(80) : AppColors.primary.withAlpha(40);
+        border = isDark
+            ? AppColors.darkPrimary.withAlpha(80)
+            : AppColors.primary.withAlpha(40);
         break;
       case UserRole.viewer:
         bg = isDark ? const Color(0xFF1E3A8A).withAlpha(40) : Colors.blue.withAlpha(20);

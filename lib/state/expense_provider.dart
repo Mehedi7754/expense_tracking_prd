@@ -39,6 +39,13 @@ class MemberReceiptSummary {
 
 class ExpenseNotifier extends Notifier<List<ExpenseModel>>
     with FetchCacheMixin {
+  static Future<void> clearPersistedCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_kCustomExpensesKey);
+    } catch (_) {}
+  }
+
   @override
   List<ExpenseModel> build() {
     _loadCachedExpenses();

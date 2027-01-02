@@ -2,11 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/network/api_client.dart';
+import '../../core/network/api_endpoints.dart';
+import '../../core/routing/route_paths.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/widgets/erp_hr_quick_action_sheet.dart';
+import '../../core/widgets/erp_project_submenu_sheet.dart';
+import '../../core/widgets/erp_ui_widgets.dart';
 import '../../models/salary_model.dart';
 import '../../models/user_role.dart';
 import '../../state/auth_provider.dart';
 import '../../state/salary_provider.dart';
+import 'package:go_router/go_router.dart';
 
 class MySalaryScreen extends ConsumerStatefulWidget {
   const MySalaryScreen({super.key});
@@ -101,6 +108,33 @@ class _MySalaryScreenState extends ConsumerState<MySalaryScreen> {
         title: const Text('My Monthly Salary Statement', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
         elevation: 0,
         backgroundColor: Colors.transparent,
+        actions: [
+          TextButton.icon(
+            onPressed: () => _openBankInfoRequestDialog(context),
+            icon: const Icon(Icons.account_balance_outlined, size: 17),
+            label: const Text('Bank Info'),
+          ),
+        ],
+      ),
+      bottomNavigationBar: ErpBottomNavBar(
+        activeIndex: 1,
+        showHrQuickAction: true,
+        onQuickActionTap:
+            () => ErpHrQuickActionSheet.show(
+              context,
+              currentUser?.role ?? UserRole.projectMember,
+            ),
+        onTap: (index) {
+          if (index == 0) context.go(RoutePaths.home);
+          if (index == 1) context.push(RoutePaths.departments);
+          if (index == 2) {
+            ErpProjectSubmenuSheet.show(
+              context,
+              currentUser?.role ?? UserRole.projectMember,
+            );
+          }
+          if (index == 4) context.go(RoutePaths.home);
+        },
       ),
       body: salaryState.isLoading && calc == null
           ? const Center(child: CircularProgressIndicator())
@@ -240,10 +274,109 @@ class _MySalaryScreenState extends ConsumerState<MySalaryScreen> {
 
                       ...calc.dailyBreakdown.map((day) => _buildDayTile(day, isDark)),
 
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => _openBankInfoRequestDialog(context),
+                          icon: const Icon(
+                            Icons.account_balance_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Update Bank Info Request'),
+                        ),
+                      ),
                       const SizedBox(height: 32),
                     ],
                   ),
                 ),
+    );
+  }
+
+  /// Submits bank info update request (`PUT /banking/my-bank-details`) per
+  /// `01-home-hr/slide-39.jpg`. Never asks for banking passwords, PINs, or OTPs.
+  Future<void> _openBankInfoRequestDialog(BuildContext context) async {
+    final user = ref.read(authProvider).currentUser;
+    final bankCtrl = TextEditingController(text: user?.bankName ?? '');
+    final accountCtrl = TextEditingController(text: user?.bankAccountNo ?? '');
+    final branchCtrl = TextEditingController();
+    final routingCtrl = TextEditingController();
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('Update Bank Info Request'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: bankCtrl,
+                  decoration: const InputDecoration(labelText: 'Bank Name'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: branchCtrl,
+                  decoration: const InputDecoration(labelText: 'Branch Name'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: accountCtrl,
+                  decoration: const InputDecoration(labelText: 'Account Number'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: routingCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Routing Number (optional)',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                if (bankCtrl.text.trim().isEmpty ||
+                    accountCtrl.text.trim().isEmpty) {
+                  return;
+                }
+                try {
+                  await ref.read(apiClientProvider).put(
+                    ApiEndpoints.myBankDetails,
+                    body: {
+                      'bankName': bankCtrl.text.trim(),
+                      'branchName': branchCtrl.text.trim(),
+                      'accountNumber': accountCtrl.text.trim(),
+                      'routingNumber': routingCtrl.text.trim(),
+                    },
+                  );
+                  if (ctx.mounted) {
+                    Navigator.of(ctx).pop();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Bank details update submitted.'),
+                      ),
+                    );
+                  }
+                } catch (e) {
+                  if (ctx.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Could not update bank info: $e')),
+                    );
+                  }
+                }
+              },
+              child: const Text('Submit Request'),
+            ),
+          ],
+        );
+      },
     );
   }
 

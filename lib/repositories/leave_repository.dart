@@ -148,6 +148,25 @@ class LeaveRepository {
     throw const FormatException('Invalid server response when creating leave');
   }
 
+  /// Updates a pending leave request (dates, type, reason, or additional documents).
+  Future<LeaveRecordModel> updateLeave(
+    String id,
+    Map<String, dynamic> payload,
+  ) async {
+    final response = await _client.patch(
+      ApiEndpoints.leaveById(id),
+      body: payload,
+    );
+    if (response is Map<String, dynamic>) {
+      final data =
+          response['data'] is Map<String, dynamic>
+              ? response['data'] as Map<String, dynamic>
+              : response;
+      return LeaveRecordModel.fromJson(data);
+    }
+    throw const FormatException('Invalid server response when updating leave');
+  }
+
   /// Cancels / deletes a pending leave request.
   Future<bool> deleteLeave(String id) async {
     final url = ApiEndpoints.leaveById(id);

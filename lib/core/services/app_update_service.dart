@@ -5,6 +5,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../constants/app_constants.dart';
 import '../network/api_endpoints.dart';
+import '../utils/environment_utils.dart';
 
 class AppUpdateService {
   AppUpdateService._();
@@ -13,6 +14,7 @@ class AppUpdateService {
   static bool _isDialogShowing = false;
 
   Future<void> checkForUpdate(BuildContext context, {bool force = false}) async {
+    if (EnvironmentUtils.isTestEnvironment) return;
     if (_hasCheckedThisSession && !force) return;
     _hasCheckedThisSession = true;
 

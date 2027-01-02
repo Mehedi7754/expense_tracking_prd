@@ -188,4 +188,26 @@ class AppEnv {
   static String get endpointSalaryReport => _getEnv('API_ENDPOINT_SALARY_REPORT', '/salary/report');
   static String get endpointHolidays => _getEnv('API_ENDPOINT_HOLIDAYS', '/salary/holidays');
   static String get endpointLeaves => _getEnv('API_ENDPOINT_LEAVES', '/salary/leaves');
+
+  // Expanded ERP Modules (Zero hardcoded paths)
+  static String get endpointDepartments =>
+      _getEnv('API_ENDPOINT_DEPARTMENTS', '/users/departments');
+  static String get endpointHrWorkflows =>
+      _getEnv('API_ENDPOINT_HR_WORKFLOWS', '/hr-workflows');
+  static String get endpointErp => _getEnv('API_ENDPOINT_ERP', '/erp');
+  static String get endpointBanking =>
+      _getEnv('API_ENDPOINT_BANKING', '/banking');
+  static String get endpointFinanceSummary =>
+      _getEnv('API_ENDPOINT_FINANCE_SUMMARY', '/finance-summary');
+  static String get endpointProcurement =>
+      _getEnv('API_ENDPOINT_PROCUREMENT', '/procurement');
+  static String get endpointTaxCompliance =>
+      _getEnv('API_ENDPOINT_TAX_COMPLIANCE', '/erp/tax-compliance');
+  static String get endpointAssetVerify =>
+      _getEnv('API_ENDPOINT_ASSET_VERIFY', '/asset-verify');
+  static String get endpointChat => _getEnv('API_ENDPOINT_CHAT', '/chat');
+  static String get endpointUploads =>
+      _getEnv('API_ENDPOINT_UPLOADS', '/uploads');
+  static String get endpointAppReleases =>
+      _getEnv('API_ENDPOINT_APP_RELEASES', '/app-releases');
 }

@@ -12,6 +12,7 @@ import '../../core/services/cache_retention_service.dart';
 import '../../core/widgets/notification_banner.dart';
 import '../../models/user_role.dart';
 import '../../state/auth_provider.dart';
+import '../../state/company_config_provider.dart';
 import '../../state/settings_provider.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -20,9 +21,32 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
+    final config = ref.watch(companyConfigProvider);
     final user = ref.watch(authProvider).currentUser;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isAdmin = user?.role == UserRole.mainAdmin || user?.role == UserRole.finance;
+    final isAdmin = user?.role.isAdminOrFinance ?? false;
+    final defaultBenefitPct =
+        (config.isLoadedFromServer
+                ? config.defaultOfficeBenefitRate
+                : settings.defaultOfficeBenefitRate) *
+            100;
+    final warnPct = (config.receiptWarningThreshold * 100).round();
+    final redFlagPct = (config.receiptRedFlagThreshold * 100).round();
+    final criticalPct = (config.receiptCriticalThreshold * 100).round();
+    final foodAllowance =
+        config.isLoadedFromServer
+            ? config.dailyFoodAllowance
+            : settings.dailyFoodAllowance;
+    final rawRates = config.rawSettings['assignment_benefit_rates'];
+    final assignmentRates = rawRates is Map ? rawRates : const {};
+    String rateLabel(String key, double fallbackPct) {
+      final v = assignmentRates[key];
+      if (v is num) {
+        final pct = v <= 1 ? v * 100 : v.toDouble();
+        return '${pct.toStringAsFixed(0)}%';
+      }
+      return '${fallbackPct.toStringAsFixed(0)}%';
+    }
 
     return Scaffold(
       backgroundColor: isDark ? AppColors.darkBackground : AppColors.lightBackground,
@@ -109,17 +133,17 @@ class SettingsScreen extends ConsumerWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Text('Default Office Benefit Rate:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                        Text('${(settings.defaultOfficeBenefitRate * 100).toInt()}%',
+                        Text('${defaultBenefitPct.toStringAsFixed(0)}%',
                             style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.getPrimary(context))),
                       ],
                     ),
                     const SizedBox(height: 12),
                     const Text('By Assignment Type:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 6),
-                    _buildRateRow('Direct Consultancy', '30%'),
-                    _buildRateRow('Government', '30%'),
-                    _buildRateRow('Private', '25%'),
-                    _buildRateRow('Sub-consultancy', '20%'),
+                    _buildRateRow('Direct Consultancy', rateLabel('direct_consultancy', defaultBenefitPct)),
+                    _buildRateRow('Government', rateLabel('government', defaultBenefitPct)),
+                    _buildRateRow('Private', rateLabel('private', defaultBenefitPct)),
+                    _buildRateRow('Sub-consultancy', rateLabel('sub_consultancy', defaultBenefitPct)),
                   ],
                 ),
               ),
@@ -144,13 +168,13 @@ class SettingsScreen extends ConsumerWidget {
                       style: TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                     const SizedBox(height: 12),
-                    _buildThresholdItem(Icons.check_circle_rounded, 'Normal Threshold', 'Below 30%', AppColors.success),
+                    _buildThresholdItem(Icons.check_circle_rounded, 'Normal Threshold', 'Below $warnPct%', AppColors.success),
                     const Divider(height: 16),
-                    _buildThresholdItem(Icons.info_outline_rounded, 'Warning Threshold', '30% – 50%', AppColors.warning),
+                    _buildThresholdItem(Icons.info_outline_rounded, 'Warning Threshold', '$warnPct% – $redFlagPct%', AppColors.warning),
                     const Divider(height: 16),
-                    _buildThresholdItem(Icons.warning_amber_rounded, 'Red Flag / High Risk Threshold', 'Above 50% (Justification Required)', AppColors.error),
+                    _buildThresholdItem(Icons.warning_amber_rounded, 'Red Flag / High Risk Threshold', 'Above $redFlagPct% (Justification Required)', AppColors.error),
                     const Divider(height: 16),
-                    _buildThresholdItem(Icons.error_outline_rounded, 'Critical Risk Threshold', 'Above 75%', const Color(0xFF991B1B)),
+                    _buildThresholdItem(Icons.error_outline_rounded, 'Critical Risk Threshold', 'Above $criticalPct%', const Color(0xFF991B1B)),
                   ],
                 ),
               ),
@@ -179,7 +203,7 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text('৳ ${settings.dailyFoodAllowance.toInt()}',
+                    Text('${config.currencySymbol} ${foodAllowance.toInt()}',
                         style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.getPrimary(context))),
                   ],
                 ),

@@ -15,6 +15,13 @@ const String _kCustomProjectsKey = 'gw_custom_projects_cache';
 
 class ProjectNotifier extends Notifier<List<ProjectModel>>
     with FetchCacheMixin {
+  static Future<void> clearPersistedCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_kCustomProjectsKey);
+    } catch (_) {}
+  }
+
   @override
   List<ProjectModel> build() {
     _loadCachedProjects();
